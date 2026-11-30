@@ -61,7 +61,8 @@ def test_tache_cree_si_absente_et_resout_what_id():
     resultat = crm.envoyer(fiche)
     assert "FROM Relance__c WHERE Id_Agent__c = 'relance:1'" in sf.query.call_args_list[0].args[0]
     assert "FROM Task WHERE Id_Agent__c = 'tache:1'" in sf.query.call_args_list[1].args[0]
-    sf.Task.create.assert_called_once_with({"Subject": "Relancer", "WhatId": "a01", "Id_Agent__c": "tache:1"})
+    sf.Task.create.assert_called_once_with({"Subject": "Relancer", "WhatId": "a01", "Id_Agent__c": "tache:1"},
+                                           headers=module_crm.ENTETE_DOUBLONS)
     assert resultat.ok and resultat.cree is True
     assert crm.appels == 3
 
@@ -71,7 +72,7 @@ def test_tache_mise_a_jour_si_presente_et_echappement():
     sf.query.return_value = {"records": [{"Id": "00T9"}]}
     resultat = crm.envoyer(Fiche("Task", "t'\\1", {"Subject": "S"}))
     assert "Id_Agent__c = 't\\'\\\\1'" in sf.query.call_args.args[0]
-    sf.Task.update.assert_called_once_with("00T9", {"Subject": "S"})
+    sf.Task.update.assert_called_once_with("00T9", {"Subject": "S"}, headers=module_crm.ENTETE_DOUBLONS)
     assert resultat.ok and resultat.cree is False
 
 
@@ -170,4 +171,13 @@ def test_tache_rattachee_a_un_compte():
     fiche = Fiche("Task", "fiche-manquante:x", {"Subject": "S", "WhatId": {"objet": "Account", "Id_Agent__c": "client:x"}})
     assert crm.envoyer(fiche).ok
     assert "FROM Account WHERE Id_Agent__c = 'client:x'" in sf.query.call_args_list[0].args[0]
-    sf.Task.create.assert_called_once_with({"Subject": "S", "WhatId": "001A", "Id_Agent__c": "fiche-manquante:x"})
+    sf.Task.create.assert_called_once_with({"Subject": "S", "WhatId": "001A", "Id_Agent__c": "fiche-manquante:x"},
+                                           headers=module_crm.ENTETE_DOUBLONS)
+
+
+def test_ecritures_passent_les_regles_de_doublon():
+    assert module_crm.ENTETE_DOUBLONS == {"Sforce-Duplicate-Rule-Header": "allowSave=true"}
+    crm, sf = un_crm()
+    sf.restful.return_value = reponse_composite()
+    crm.envoyer(Fiche("Lead", "email:l@x.fr", {"LastName": "L", "Company": "C"}))
+    assert sf.restful.call_args.kwargs["headers"] == {"Sforce-Duplicate-Rule-Header": "allowSave=true"}

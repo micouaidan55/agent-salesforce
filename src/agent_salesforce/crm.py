@@ -19,6 +19,9 @@ ORDRE_SUPPRESSION = (
     "Task", "Relance__c", "Facture__c", "Opportunity", "Case", "Lead", "Contact", "Account",
 )
 
+# Les règles de doublon standard (Lead, Contact, Account) ne bloquent pas les fiches de démo.
+ENTETE_DOUBLONS = {"Sforce-Duplicate-Rule-Header": "allowSave=true"}
+
 COMMANDE_CONNEXION = "sf org login web --alias atelier-lumiere"
 
 
@@ -127,6 +130,7 @@ class SalesforceCrm:
         ]}
         reponse = self.sf.restful(
             f"composite/sobjects/{fiche.objet}/{CHAMP_EXTERNE}", method="PATCH", json=corps,
+            headers=ENTETE_DOUBLONS,
         )
         resultat = (reponse or [{}])[0]
         if not resultat.get("success"):
@@ -152,9 +156,9 @@ class SalesforceCrm:
         existante = self._identifiant("Task", fiche.id_externe)
         self.appels += 1
         if existante is None:
-            self.sf.Task.create({**champs, CHAMP_EXTERNE: fiche.id_externe})
+            self.sf.Task.create({**champs, CHAMP_EXTERNE: fiche.id_externe}, headers=ENTETE_DOUBLONS)
             return ResultatEnvoi(fiche.id_externe, ok=True, cree=True)
-        self.sf.Task.update(existante, champs)
+        self.sf.Task.update(existante, champs, headers=ENTETE_DOUBLONS)
         return ResultatEnvoi(fiche.id_externe, ok=True, cree=False)
 
     # -- remise à zéro ----------------------------------------------------
