@@ -32,6 +32,16 @@ def test_nettoyer_sans_oui_ne_supprime_rien(capsys, monkeypatch):
     assert cli.main(["nettoyer-salesforce"]) == 0
     sortie = capsys.readouterr().out
     assert "--oui" in sortie and "Id_Agent__c" in sortie and "Account" in sortie
+    assert "cascade" in sortie and "même créés à la main" in sortie
+
+
+def test_nettoyer_echecs_donnent_2(capsys, monkeypatch):
+    class CrmEnEchec:
+        def supprimer_fiches_du_pont(self):
+            raise ErreurCrm("Suppression incomplète : Account : 1 échec(s).")
+    monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", lambda alias: CrmEnEchec())
+    assert cli.main(["nettoyer-salesforce", "--oui"]) == 2
+    assert "Account : 1 échec" in capsys.readouterr().err
 
 
 def test_nettoyer_avec_oui_affiche_les_comptes(capsys, monkeypatch):

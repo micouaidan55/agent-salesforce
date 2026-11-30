@@ -7,7 +7,11 @@ from typing import Protocol
 from urllib.parse import quote
 
 from simple_salesforce import Salesforce
-from simple_salesforce.exceptions import SalesforceError, SalesforceExpiredSession
+from simple_salesforce.exceptions import (
+    SalesforceError,
+    SalesforceExpiredSession,
+    SalesforceResourceNotFound,
+)
 
 CHAMP_EXTERNE = "Id_Agent__c"
 
@@ -20,7 +24,7 @@ COMMANDE_CONNEXION = "sf org login web --alias atelier-lumiere"
 
 
 class ErreurCrm(Exception):
-    """Problème de connexion ou de session avec le CRM, message lisible en français."""
+    """Problème avec le CRM (connexion, session, suppression incomplète), message lisible en français."""
 
 
 @dataclass(frozen=True)
@@ -44,6 +48,12 @@ class Crm(Protocol):
     def envoyer(self, fiche: Fiche) -> ResultatEnvoi: ...
 
     def supprimer_fiches_du_pont(self) -> dict[str, int]: ...
+
+
+def _deja_supprimee(e: SalesforceError) -> bool:
+    """Seule erreur de suppression sans gravité : la fiche est déjà partie (en cascade avec son compte)."""
+    contenu = str(e.content)
+    return isinstance(e, SalesforceResourceNotFound) or "ENTITY_IS_DELETED" in contenu or "NOT_FOUND" in contenu
 
 
 def _echappe(valeur: str) -> str:
@@ -139,7 +149,9 @@ class SalesforceCrm:
     # -- remise à zéro ----------------------------------------------------
 
     def supprimer_fiches_du_pont(self) -> dict[str, int]:
+        """Nombre de fiches supprimées par objet ; ErreurCrm à la fin si certaines n'ont pas pu l'être."""
         supprimees: dict[str, int] = {}
+        echecs: dict[str, int] = {}
         for objet in ORDRE_SUPPRESSION:
             self.appels += 1
             enregistrements = self.sf.query_all(
@@ -156,8 +168,16 @@ class SalesforceCrm:
                         "La session Salesforce a expiré. Reconnectez-vous avec : "
                         f"{COMMANDE_CONNEXION}"
                     ) from e
-                except SalesforceError:
-                    # Déjà supprimée en cascade avec son compte.
-                    continue
+                except SalesforceError as e:
+                    if not _deja_supprimee(e):
+                        echecs[objet] = echecs.get(objet, 0) + 1
             supprimees[objet] = nombre
+        if echecs:
+            raise ErreurCrm(
+                "Suppression incomplète : "
+                + ", ".join(f"{objet} : {n} échec(s)" for objet, n in echecs.items())
+                + ". Supprimées : "
+                + ", ".join(f"{objet} : {n}" for objet, n in supprimees.items())
+                + "."
+            )
         return supprimees

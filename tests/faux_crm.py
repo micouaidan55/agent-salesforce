@@ -1,6 +1,6 @@
 """Faux CRM en mémoire : mêmes règles de base que Salesforce, sans réseau."""
 
-from agent_salesforce.crm import Fiche, ResultatEnvoi
+from agent_salesforce.crm import ORDRE_SUPPRESSION, Fiche, ResultatEnvoi
 
 # Relation → objet pointé (Compte__r pointe vers Account).
 RELATIONS = {"Account": "Account", "Contact": "Contact", "Compte__r": "Account"}
@@ -43,8 +43,8 @@ class FauxCrm:
 
     def supprimer_fiches_du_pont(self) -> dict[str, int]:
         # Le pont ne possède que les fiches dont l'identifiant externe est renseigné.
-        supprimees: dict[str, int] = {}
+        supprimees = dict.fromkeys(ORDRE_SUPPRESSION, 0)
         for cle in [c for c in self.fiches if c[1]]:
             del self.fiches[cle]
-            supprimees[cle[0]] = supprimees.get(cle[0], 0) + 1
+            supprimees[cle[0]] += 1
         return supprimees

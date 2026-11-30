@@ -5,6 +5,8 @@ import pytest
 from simple_salesforce.exceptions import (
     SalesforceExpiredSession,
     SalesforceMalformedRequest,
+    SalesforceRefusedRequest,
+    SalesforceResourceNotFound,
 )
 
 from agent_salesforce import crm as module_crm
@@ -116,3 +118,26 @@ def test_depuis_cli_construit_le_client(monkeypatch):
     crm = SalesforceCrm.depuis_cli("atelier-lumiere")
     faux.assert_called_once_with(instance_url="https://x.my.salesforce.com", session_id="tok")
     assert crm.appels == 0
+
+
+def test_supprimer_ignore_les_fiches_deja_supprimees():
+    crm, sf = un_crm()
+    sf.query_all.side_effect = lambda q: {"records": [{"Id": "c1"}, {"Id": "c2"}, {"Id": "c3"}] if "FROM Case " in q else []}
+    sf.Case.delete.side_effect = [
+        204,
+        SalesforceResourceNotFound("url", 404, "Case", [{"errorCode": "NOT_FOUND"}]),
+        SalesforceMalformedRequest("url", 400, "Case", [{"errorCode": "ENTITY_IS_DELETED"}]),
+    ]
+    assert crm.supprimer_fiches_du_pont()["Case"] == 1
+
+
+def test_supprimer_signale_les_autres_echecs():
+    crm, sf = un_crm()
+    sf.query_all.side_effect = lambda q: {"records": [{"Id": "a1"}, {"Id": "a2"}] if "FROM Account " in q else []}
+    sf.Account.delete.side_effect = [
+        SalesforceRefusedRequest("url", 403, "Account", [{"errorCode": "INSUFFICIENT_ACCESS"}]),
+        204,
+    ]
+    with pytest.raises(ErreurCrm, match="Account : 1 échec"):
+        crm.supprimer_fiches_du_pont()
+    assert sf.Account.delete.call_count == 2

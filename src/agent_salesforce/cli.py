@@ -43,6 +43,8 @@ def _executer(args: argparse.Namespace, config: Config) -> int:
     if not args.oui:
         print("Je supprimerais toutes les fiches créées par le pont (celles qui ont un Id_Agent__c) sur "
               f"{', '.join(ORDRE_SUPPRESSION)} de l'organisation « {config.alias_org} ».\n"
+              "Attention : supprimer un compte du pont supprime aussi en cascade les contacts, "
+              "opportunités et demandes (Case) rattachés à ce compte, même créés à la main.\n"
               "Relancez avec --oui pour confirmer.")
         return 0
     for objet, nombre in SalesforceCrm.depuis_cli(config.alias_org).supprimer_fiches_du_pont().items():
