@@ -93,7 +93,7 @@ def test_statuts_de_relance_dans_l_ordre():
 def test_categories_de_cas():
     racine = champ("Case", "Categorie_Agent__c")
     valeurs = [v.text for v in racine.findall(".//m:value/m:fullName", NS)]
-    assert valeurs == ["Réclamation", "Rendez-vous", "Information"]
+    assert valeurs == ["Réclamation", "Rendez-vous", "Information", "Demande de devis"]
 
 
 def test_formule_statut_paiement():

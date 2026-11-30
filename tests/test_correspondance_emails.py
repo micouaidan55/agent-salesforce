@@ -187,3 +187,25 @@ def test_id_tache_fraude_borne_stable_et_distinct():
     assert f.id_externe != id_email(r.email)
     court = email_trie(Category.COMPLAINT, EmailStatus.FRAUD, message_id="<c@x.fr>")
     assert une(court).id_externe == "email:c@x.fr:fraude"
+
+
+def test_devis_suspect_devient_un_cas_a_verifier():
+    for de, compte in (("compta@hotel-canuts.fr", True), ("x@studio-lumen.fr", False)):
+        f = une(email_trie(Category.QUOTE, EmailStatus.SUSPECT, de=de))
+        assert f.objet == "Case"
+        c = f.champs
+        assert c["A_Verifier__c"] is True and "Brouillon_Reponse__c" not in c
+        assert c["Categorie_Agent__c"] == "Demande de devis"
+        assert ("Account" in c) is compte
+
+
+def test_suspect_de_toute_categorie_donne_un_cas_sans_brouillon():
+    for cat in (Category.COMPLAINT, Category.APPOINTMENT, Category.INFORMATION, Category.QUOTE):
+        f = une(email_trie(cat, EmailStatus.SUSPECT))
+        assert f.objet == "Case" and f.champs["A_Verifier__c"] is True
+        assert "Brouillon_Reponse__c" not in f.champs
+
+
+def test_prospection_et_facture_suspectes_rien():
+    for cat in (Category.PROSPECTING, Category.INVOICE):
+        assert fiches_email(email_trie(cat, EmailStatus.SUSPECT), CLIENTS, AUJOURDHUI) == []

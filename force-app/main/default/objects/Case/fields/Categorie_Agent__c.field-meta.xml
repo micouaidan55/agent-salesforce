@@ -21,6 +21,11 @@
                 <default>false</default>
                 <label>Information</label>
             </value>
+            <value>
+                <fullName>Demande de devis</fullName>
+                <default>false</default>
+                <label>Demande de devis</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
     <label>Catégorie (agent)</label>

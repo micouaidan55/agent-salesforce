@@ -20,6 +20,8 @@ LIBELLES = {
     Category.APPOINTMENT: "Rendez-vous",
     Category.INFORMATION: "Information",
 }
+# Un email suspect n'ouvre jamais de piste commerciale : la demande de devis devient un Case à vérifier.
+LIBELLES_SUSPECT = LIBELLES | {Category.QUOTE: "Demande de devis"}
 
 
 def id_email(email: Email, suffixe: str = "") -> str:
@@ -84,7 +86,8 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
     brouillon = None if suspect else coupe(resultat.draft, TEXTE_LONG)
     identifiant = id_email(email)
 
-    if triage.category in LIBELLES:
+    libelles = LIBELLES_SUSPECT if suspect else LIBELLES
+    if triage.category in libelles:
         description = coupe(f"{triage.summary}\n\n{email.body}", DESCRIPTION_STANDARD)
         champs = {
             "Subject": coupe(email.subject, TEXTE_COURT),
@@ -93,7 +96,7 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
             "Priority": PRIORITES[triage.urgency],
             "SuppliedEmail": adresse,
             "SuppliedName": coupe(email.sender_name, TEXTE_COURT),
-            "Categorie_Agent__c": LIBELLES[triage.category],
+            "Categorie_Agent__c": libelles[triage.category],
             "Brouillon_Reponse__c": brouillon,
             "A_Verifier__c": resultat.status in (EmailStatus.SUSPECT, EmailStatus.TO_CHECK),
             **_references(client, adresse),
