@@ -209,3 +209,17 @@ def test_suspect_de_toute_categorie_donne_un_cas_sans_brouillon():
 def test_prospection_et_facture_suspectes_rien():
     for cat in (Category.PROSPECTING, Category.INVOICE):
         assert fiches_email(email_trie(cat, EmailStatus.SUSPECT), CLIENTS, AUJOURDHUI) == []
+
+
+def test_nom_et_adresse_du_cas_limites_a_80():
+    longue = "a" * 90 + "@studio-lumen.fr"
+    c = une(email_trie(Category.COMPLAINT, de=longue, nom="N" * 100)).champs
+    assert len(c["SuppliedName"]) == 80
+    assert "SuppliedEmail" not in c  # une adresse coupée serait invalide : on ne l'envoie pas
+    assert une(email_trie(Category.COMPLAINT, de="x@studio-lumen.fr")).champs["SuppliedEmail"] == "x@studio-lumen.fr"
+
+
+def test_adresse_du_prospect_limitee_a_80():
+    longue = "a" * 90 + "@studio-lumen.fr"
+    c = une(email_trie(Category.QUOTE, de=longue, nom="Jo")).champs
+    assert c["LastName"] == "Jo" and "Email" not in c

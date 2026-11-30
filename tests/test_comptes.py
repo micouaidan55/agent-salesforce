@@ -41,3 +41,9 @@ def test_particulier_donne_un_compte():
     c = Client(name="Sophie Leroy", email="Sophie <s@gmail.com>", professional=False)
     compte, contact = fiches_compte(c)
     assert compte.objet == "Account" and contact.champs["Email"] == "s@gmail.com"
+
+
+def test_adresse_du_contact_limitee_a_80():
+    longue = "a" * 90 + "@hotel.fr"
+    compte, contact = fiches_compte(Client(name="A", email=longue, contact="Jo"))
+    assert "Email" not in contact.champs and contact.champs["LastName"] == "Jo"

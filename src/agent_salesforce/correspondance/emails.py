@@ -11,7 +11,9 @@ from agent_salesforce.clients import (
     WEBMAILS, adresse_propre, id_compte, id_contact, trouver_client,
 )
 from agent_salesforce.crm import Fiche
-from agent_salesforce.textes import DESCRIPTION_STANDARD, TEXTE_COURT, TEXTE_LONG, coupe, propres
+from agent_salesforce.textes import (
+    DESCRIPTION_STANDARD, NOM_OU_ADRESSE, TEXTE_COURT, TEXTE_LONG, adresse_bornee, coupe, propres,
+)
 
 LIMITE_ID = 120
 PRIORITES = {Urgency.HIGH: "High", Urgency.NORMAL: "Medium", Urgency.LOW: "Low"}
@@ -94,8 +96,8 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
             "Description": description,
             "Origin": "Email",
             "Priority": PRIORITES[triage.urgency],
-            "SuppliedEmail": adresse,
-            "SuppliedName": coupe(email.sender_name, TEXTE_COURT),
+            "SuppliedEmail": adresse_bornee(adresse),
+            "SuppliedName": coupe(email.sender_name, NOM_OU_ADRESSE),
             "Categorie_Agent__c": libelles[triage.category],
             "Brouillon_Reponse__c": brouillon,
             "A_Verifier__c": resultat.status in (EmailStatus.SUSPECT, EmailStatus.TO_CHECK),
@@ -124,7 +126,7 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
         champs = {
             "LastName": coupe(nom, 80),
             "Company": coupe(entreprise, TEXTE_COURT),
-            "Email": adresse,
+            "Email": adresse_bornee(adresse),
             "LeadSource": "Email",
             "Description": description,
             "Brouillon_Reponse__c": brouillon,
