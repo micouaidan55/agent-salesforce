@@ -89,3 +89,11 @@ def test_synchroniser_n_a_plus_d_option_reinitialiser():
     # La remise à zéro est implicite : synchroniser rejoue toujours la matinée depuis l'instantané.
     with pytest.raises(SystemExit):
         cli.main(["synchroniser", "--reinitialiser"])
+
+
+def test_anthropic_est_une_dependance_declaree():
+    # cli.py importe anthropic directement : il ne doit pas venir seulement des agents.
+    import tomllib
+    from pathlib import Path
+    projet = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())
+    assert any(d.split(">")[0].split("=")[0].strip() == "anthropic" for d in projet["project"]["dependencies"])

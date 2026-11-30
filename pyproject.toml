@@ -7,6 +7,7 @@ dependencies = [
     "agent-emails",
     "agent-factures",
     "agent-relances",
+    "anthropic>=0.40",
     "simple-salesforce>=1.12",
     "python-dotenv>=1.2",
 ]

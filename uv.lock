@@ -62,6 +62,7 @@ dependencies = [
     { name = "agent-emails" },
     { name = "agent-factures" },
     { name = "agent-relances" },
+    { name = "anthropic" },
     { name = "python-dotenv" },
     { name = "simple-salesforce" },
 ]
@@ -76,6 +77,7 @@ requires-dist = [
     { name = "agent-emails", git = "https://github.com/micouaidan55/agent-emails" },
     { name = "agent-factures", git = "https://github.com/micouaidan55/agent-factures" },
     { name = "agent-relances", git = "https://github.com/micouaidan55/agent-relances" },
+    { name = "anthropic", specifier = ">=0.40" },
     { name = "python-dotenv", specifier = ">=1.2" },
     { name = "simple-salesforce", specifier = ">=1.12" },
 ]
