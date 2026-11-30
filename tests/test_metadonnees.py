@@ -116,3 +116,8 @@ def test_projet_sfdx():
     projet = json.loads((racine / "sfdx-project.json").read_text())
     assert projet["packageDirectories"] == [{"path": "force-app", "default": True}]
     assert projet["sourceApiVersion"]
+
+
+def test_facture_re_parentable():
+    # Un upsert renvoie toujours Compte__c : sans re-parentage, Salesforce refuse le 2e passage.
+    assert valeur(champ("Facture__c", "Compte__c"), "reparentableMasterDetail") == "true"

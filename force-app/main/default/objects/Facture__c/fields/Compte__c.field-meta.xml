@@ -5,7 +5,7 @@
     <relationshipLabel>Factures</relationshipLabel>
     <relationshipName>Factures</relationshipName>
     <relationshipOrder>0</relationshipOrder>
-    <reparentableMasterDetail>false</reparentableMasterDetail>
+    <reparentableMasterDetail>true</reparentableMasterDetail>
     <writeRequiresMasterRead>false</writeRequiresMasterRead>
     <label>Client</label>
     <type>MasterDetail</type>
