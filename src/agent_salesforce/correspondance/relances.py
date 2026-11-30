@@ -4,7 +4,7 @@ import re
 import unicodedata
 
 from agent_relances.formatting import euros
-from agent_relances.models import STAGE_LABELS, ReminderStatus, client_key
+from agent_relances.models import STAGE_LABELS, DraftSource, ReminderStatus, Tone, client_key
 from agent_relances.outbox import reference
 from agent_relances.storage.repository import StoredReminder
 
@@ -18,6 +18,13 @@ STATUTS = {
     ReminderStatus.POSTPONED: "Reportée",
     ReminderStatus.CANCELLED: "Annulée",
     ReminderStatus.HUMAN: "À traiter par un humain",
+}
+
+# Mêmes libellés que l'interface d'agent-relances (agent_relances.web, module Streamlit qu'on n'importe pas).
+TONS = {Tone.LIGHT: "Léger", Tone.NEUTRAL: "Neutre", Tone.FIRM: "Ferme"}
+SOURCES = {
+    DraftSource.MODEL: "Rédigée par Claude, faits vérifiés",
+    DraftSource.FALLBACK: "Modèle de texte de secours",
 }
 
 # Même motif qu'agent-emails ; les références E- (échéanciers) ne sont pas des Relance__c.
@@ -45,13 +52,13 @@ def fiche_relance(relance: StoredReminder) -> Fiche:
         "Compte__r": {"Id_Agent__c": f"client:{relance.client_key}"},
         "Statut__c": STATUTS[relance.status],
         "Palier__c": STAGE_LABELS[relance.stage],
-        "Ton__c": relance.tone.value if relance.tone else None,
+        "Ton__c": TONS[relance.tone] if relance.tone else None,
         "Objet__c": coupe(relance.subject, TEXTE_COURT),
         "Texte__c": coupe(relance.body, TEXTE_LONG),
         "Montant_Total__c": float(relance.total),
         "Factures__c": coupe("\n".join(lignes), TEXTE_MOYEN),
         "Problemes__c": coupe("\n".join(relance.problems), TEXTE_MOYEN),
-        "Source__c": relance.source.value,
+        "Source__c": SOURCES[relance.source],
     }))
 
 

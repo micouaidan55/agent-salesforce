@@ -8,7 +8,7 @@ from agent_relances.formatting import euros
 from agent_relances.storage.repository import StoredReminder
 
 from agent_salesforce.correspondance.relances import (
-    STATUTS, fiche_fiche_manquante, fiche_relance, fiche_reponse,
+    SOURCES, STATUTS, TONS, fiche_fiche_manquante, fiche_relance, fiche_reponse,
 )
 
 
@@ -40,7 +40,7 @@ def test_relance_a_valider():
     assert c["Compte__r"] == {"Id_Agent__c": "client:hotel des canuts"}
     assert c["Statut__c"] == "À valider"
     assert c["Palier__c"] == "Relance ferme"
-    assert c["Ton__c"] == "ferme" and c["Source__c"] == "modele"
+    assert c["Ton__c"] == "Ferme" and c["Source__c"] == "Rédigée par Claude, faits vérifiés"
     assert c["Objet__c"] == "Relance" and c["Texte__c"] == "Bonjour,\nmerci de régler."
     assert c["Montant_Total__c"] == 1500.5
     assert c["Factures__c"].splitlines() == [
@@ -107,3 +107,14 @@ def test_reponse_description_limitee_a_32000():
 
 def test_texte_de_relance_garde_la_limite_longue():
     assert len(fiche_relance(relance(body="x" * 40000)).champs["Texte__c"]) == 32768
+
+
+def test_tous_les_tons_et_sources_ont_un_libelle_francais():
+    assert set(TONS) == set(Tone) and set(SOURCES) == set(DraftSource)
+    assert TONS[Tone.LIGHT] == "Léger" and SOURCES[DraftSource.FALLBACK] == "Modèle de texte de secours"
+    # Ton__c : 80 caractères, Source__c : 40.
+    assert all(len(v) <= 80 for v in TONS.values()) and all(len(v) <= 40 for v in SOURCES.values())
+    for ton in Tone:
+        for source in DraftSource:
+            c = fiche_relance(relance(tone=ton, source=source)).champs
+            assert c["Ton__c"] == TONS[ton] and c["Source__c"] == SOURCES[source]
