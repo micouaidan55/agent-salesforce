@@ -1,0 +1,162 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from agent_emails.models import Category
+from agent_factures.extraction.models import Direction, DocumentType, Invoice
+from agent_factures.storage.repository import StoredInvoice
+from agent_relances.models import (
+    Client, DraftSource, OverdueInvoice, ReminderStatus, Stage, Tone,
+)
+from agent_relances.storage.repository import StoredReminder
+from fabriques import email_trie
+from faux_crm import FauxCrm
+
+import agent_salesforce.synchro as synchro
+from agent_salesforce.config import DATE_DEMO, Config
+from agent_salesforce.crm import ErreurCrm, Fiche, ResultatEnvoi
+from agent_salesforce.synchro import Matinee, Rapport, envoyer, fiches_de_la_matinee, synchroniser
+
+AUJOURDHUI = date(2026, 10, 15)
+
+
+def facture(client="Hôtel des Canuts", numero="F-2026-031"):
+    return StoredInvoice(
+        id=1, source_file="f.pdf", paid_at=None,
+        invoice=Invoice(
+            doc_type=DocumentType.INVOICE, direction=Direction.ISSUED, supplier="Atelier Lumière SAS",
+            customer=client, number=numero, issue_date=date(2026, 9, 1), due_date=date(2026, 10, 1),
+            amount_excl_tax=Decimal("1000.00"), vat_amount=Decimal("200.00"), amount_incl_tax=Decimal("1200.00"),
+        ),
+    )
+
+
+def relance(cle="hotel des canuts", nom="Hôtel des Canuts", id_=7):
+    ligne = OverdueInvoice(invoice_id=1, number="F-2026-031", customer=nom, amount=Decimal("1200"),
+                           issue_date=date(2026, 8, 1), due_date=date(2026, 9, 1), days_late=44)
+    return StoredReminder(
+        id=id_, client_key=cle, client_name=nom, stage=Stage.FIRM, tone=Tone.FIRM, profile=None,
+        legal_notice=False, status=ReminderStatus.TO_VALIDATE, subject="Relance", body="Bonjour",
+        original_body="x", source=DraftSource.MODEL, first_try_ok=True, problems=[], cost_usd=0.0,
+        seconds=0.0, prepared_on=AUJOURDHUI, decided_on=None, postponed_until=None, eml_path=None,
+        invoices=[ligne], invoice_stages={},
+    )
+
+
+def reponse(id_=3):
+    return {"id": id_, "subject": "Re: Relance [Réf. R-00007]", "summary": "Paiement annoncé.",
+            "intent": "paiement_annonce", "proposed_action": "report", "suspicious": False}
+
+
+CLIENT = Client(name="Hôtel des Canuts", email="compta@hotel-canuts.fr", contact="Marie Dupont", notes="")
+
+
+def matinee(**kw):
+    base = dict(
+        clients=[CLIENT], factures=[facture()],
+        emails=[email_trie(Category.QUOTE, de="compta@hotel-canuts.fr", message_id="<a@x>")],
+        relances=[relance()], fiches_manquantes=["Imprimerie Dupont"], reponses=[reponse()], cout_usd=0.5,
+    )
+    return Matinee(**(base | kw))
+
+
+def envoyer_matinee(m, crm):
+    return envoyer(fiches_de_la_matinee(m, AUJOURDHUI), crm)
+
+
+def test_ordre_respecte_les_references():
+    rapport = envoyer_matinee(matinee(), FauxCrm())
+    assert rapport.erreurs == []
+    assert rapport.crees["Facture__c"] == 1 and rapport.crees["Relance__c"] == 1
+
+
+def test_client_sans_fiche_obtient_un_compte_minimal():
+    m = matinee(factures=[facture("Atelier Neuf"), facture("Atelier Neuf", "F-2")],
+                relances=[relance("bureau plus", "Bureau Plus")])
+    fiches = fiches_de_la_matinee(m, AUJOURDHUI)
+    comptes = {f.id_externe: f.champs for f in fiches if f.objet == "Account"}
+    assert comptes["client:atelier neuf"] == {"Name": "Atelier Neuf", "Type": "Customer - Direct"}
+    assert "client:bureau plus" in comptes
+    rapport = envoyer(fiches, FauxCrm())
+    assert rapport.erreurs == []
+
+
+def test_doublon_envoye_une_seule_fois():
+    m = matinee(reponses=[reponse(), reponse()])
+    fiches = fiches_de_la_matinee(m, AUJOURDHUI)
+    cles = [(f.objet, f.id_externe) for f in fiches]
+    assert len(cles) == len(set(cles))
+    assert cles.count(("Task", "reponse:3")) == 1
+
+
+def test_rejouer_deux_fois_sans_doublon():
+    crm = FauxCrm()
+    premier = envoyer_matinee(matinee(), crm)
+    nombre = len(crm.fiches)
+    second = envoyer_matinee(matinee(), crm)
+    assert not second.crees
+    assert second.mis_a_jour == premier.crees
+    assert len(crm.fiches) == nombre
+
+
+def test_une_fiche_refusee_n_arrete_pas_les_autres():
+    crm = FauxCrm(refuser={"facture:F-2026-031"})
+    m = matinee()
+    fiches = fiches_de_la_matinee(m, AUJOURDHUI)
+    rapport = envoyer(fiches, crm)
+    assert [e[0] for e in rapport.erreurs] == ["facture:F-2026-031"]
+    assert len(crm.fiches) == len(fiches) - 1
+
+
+def test_session_expiree_remonte():
+    class Expire:
+        appels = 0
+
+        def envoyer(self, fiche):
+            raise ErreurCrm("session expirée")
+
+    with pytest.raises(ErreurCrm):
+        envoyer([Fiche("Account", "client:x", {"Name": "x"})], Expire())
+
+
+def test_rapport_lisible():
+    crm = FauxCrm(refuser={"facture:F-2026-031"})
+    rapport = envoyer_matinee(matinee(), crm)
+    rapport.appels, rapport.secondes, rapport.cout_usd = crm.appels, 1.26, 0.5
+    texte = rapport.texte()
+    assert "Case" in Rapport(crees={"Case": 2}).texte()
+    assert "facture:F-2026-031 : refusé par Salesforce (simulé)" in texte
+    assert "Erreurs :" in texte
+    assert "Durée : 1.3 s" in texte and "Coût des agents : 0.500 $" in texte
+    assert "Aucune erreur." in Rapport().texte()
+
+
+def test_nettoyage_puis_resynchronisation():
+    crm = FauxCrm()
+    premier = envoyer_matinee(matinee(), crm)
+    avant = dict(crm.fiches)
+    supprimees = crm.supprimer_fiches_du_pont()
+    assert sum(supprimees.values()) == sum(premier.crees.values())
+    assert crm.fiches == {}
+    second = envoyer_matinee(matinee(), crm)
+    assert second.crees == premier.crees
+    assert crm.fiches == avant
+
+
+def test_synchroniser_de_bout_en_bout_sans_reseau(tmp_path, monkeypatch):
+    config = Config(espace=tmp_path / "espace", date=DATE_DEMO, alias_org="test",
+                    instantane=Config.depuis_env().instantane)
+    m = matinee()
+    monkeypatch.setattr(synchro.sources, "lire_clients", lambda c: m.clients)
+    monkeypatch.setattr(synchro.sources, "lire_factures_emises", lambda c: m.factures)
+    monkeypatch.setattr(synchro.sources, "trier_boite", lambda c, d, api: (m.emails, 0.2))
+    monkeypatch.setattr(synchro.sources, "preparer_relances",
+                        lambda c, d, api: (m.relances, m.fiches_manquantes, 0.1))
+    monkeypatch.setattr(synchro.sources, "lire_reponses", lambda c, d, api: (m.reponses, 0.05))
+    crm = FauxCrm()
+    rapport = synchroniser(config, crm, object())
+    assert rapport.erreurs == []
+    assert rapport.appels == crm.appels > 0
+    assert rapport.cout_usd == pytest.approx(0.35)
+    assert rapport.secondes >= 0
+    assert (config.espace / ".espace_pret").exists()
