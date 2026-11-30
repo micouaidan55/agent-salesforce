@@ -434,6 +434,8 @@ sf org login web --alias atelier-lumiere
 Run: `sf project deploy start --target-org atelier-lumiere`
 Expected: « Deploy Succeeded », tous les composants de `force-app/` déployés.
 
+Avant le déploiement, ajouter l'ensemble d'autorisations `force-app/main/default/permissionsets/Pont_Agents.permissionset-meta.xml` (lecture et écriture sur Facture__c, Relance__c et chaque champ créé à la Tâche 2), puis l'attribuer : `sf org assign permset --name Pont_Agents --target-org atelier-lumiere`. Sans lui, les champs déployés sont invisibles et les envois échouent.
+
 - [ ] **Step 4 : test d'intégration** `tests/test_salesforce_reel.py` (marqueur `salesforce`) : nettoyer, envoyer une `Matinee` minimale (1 client, 1 facture, 1 relance, 1 email de réclamation, 1 fraude), vérifier par SOQL que chaque fiche existe et que la Case est rattachée au compte, renvoyer et vérifier qu'aucune fiche n'est en double, nettoyer.
 
 Run: `uv run pytest -m salesforce -q`
