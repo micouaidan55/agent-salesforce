@@ -1,0 +1,134 @@
+"""Correspondance : chaque email trié par agent-emails devient la bonne fiche Salesforce."""
+
+import hashlib
+from datetime import date, timedelta
+
+from agent_emails.models import Category, Email, EmailResult, EmailStatus, Urgency
+from agent_emails.pipeline.runner import RELANCE_NOTE
+from agent_relances.models import Client
+
+from agent_salesforce.clients import (
+    WEBMAILS, adresse_propre, id_compte, id_contact, trouver_client,
+)
+from agent_salesforce.crm import Fiche
+from agent_salesforce.textes import TEXTE_COURT, TEXTE_LONG, coupe
+
+LIMITE_ID = 120
+PRIORITES = {Urgency.HIGH: "High", Urgency.NORMAL: "Medium", Urgency.LOW: "Low"}
+LIBELLES = {
+    Category.COMPLAINT: "Réclamation",
+    Category.APPOINTMENT: "Rendez-vous",
+    Category.INFORMATION: "Information",
+}
+
+
+def id_email(email: Email) -> str:
+    identifiant = f"email:{email.message_id.strip().strip('<>').strip()}"
+    if len(identifiant) <= LIMITE_ID:
+        return identifiant
+    empreinte = hashlib.sha256(email.message_id.encode()).hexdigest()[:12]
+    return identifiant[:LIMITE_ID] + empreinte
+
+
+def _propres(champs: dict) -> dict:
+    """Retire les valeurs vides : on n'envoie jamais de chaîne vide ni de None."""
+    return {cle: valeur for cle, valeur in champs.items() if valeur not in (None, "")}
+
+
+def _references(client: Client | None, adresse: str) -> dict:
+    if client is None:
+        return {}
+    refs = {"Account": {"Id_Agent__c": id_compte(client)}}
+    if adresse and adresse_propre(client.email) == adresse:
+        refs["Contact"] = {"Id_Agent__c": id_contact(client)}
+    return refs
+
+
+def _tache_fraude(resultat: EmailResult, aujourd_hui: date) -> Fiche:
+    raison = resultat.triage.fraud_reason if resultat.triage else ""
+    lignes = [raison] if raison else []
+    lignes += [f"- {s.message}" for s in resultat.fraud_signals]
+    return Fiche("Task", f"{id_email(resultat.email)}:fraude", _propres({
+        "Subject": coupe(f"Email bloqué : {resultat.email.subject}", TEXTE_COURT),
+        "Description": coupe("\n".join(lignes), TEXTE_LONG),
+        "Status": "Not Started",
+        "Priority": "High",
+        "ActivityDate": aujourd_hui.isoformat(),
+    }))
+
+
+def _extraction_texte(extraction: dict | None) -> str:
+    extraction = extraction or {}
+    etiquettes = (
+        ("product_or_service", "Produit ou service"), ("quantity", "Quantité"),
+        ("desired_date", "Date souhaitée"), ("budget", "Budget"),
+    )
+    return "\n".join(f"{nom} : {extraction[cle]}" for cle, nom in etiquettes if extraction.get(cle))
+
+
+def _contact_extrait(extraction: dict | None) -> dict:
+    contact = (extraction or {}).get("contact")
+    return contact if isinstance(contact, dict) else {}
+
+
+def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date) -> list[Fiche]:
+    """Fiches Salesforce d'un email trié ; liste vide = rien dans Salesforce."""
+    if resultat.status == EmailStatus.FRAUD:
+        return [_tache_fraude(resultat, aujourd_hui)]
+    if resultat.status in (EmailStatus.ERROR, EmailStatus.IGNORED, EmailStatus.TO_IGNORE):
+        return []
+    if resultat.note == RELANCE_NOTE or resultat.triage is None:
+        return []
+
+    email, triage = resultat.email, resultat.triage
+    adresse = adresse_propre(email.sender_address)
+    client = trouver_client(email.sender_address, clients)
+    suspect = resultat.status == EmailStatus.SUSPECT
+    brouillon = None if suspect else coupe(resultat.draft, TEXTE_LONG)
+    identifiant = id_email(email)
+
+    if triage.category in LIBELLES:
+        description = coupe(f"{triage.summary}\n\n{email.body}", TEXTE_LONG)
+        champs = {
+            "Subject": coupe(email.subject, TEXTE_COURT),
+            "Description": description,
+            "Origin": "Email",
+            "Priority": PRIORITES[triage.urgency],
+            "SuppliedEmail": adresse,
+            "SuppliedName": coupe(email.sender_name, TEXTE_COURT),
+            "Categorie_Agent__c": LIBELLES[triage.category],
+            "Brouillon_Reponse__c": brouillon,
+            "A_Verifier__c": resultat.status in (EmailStatus.SUSPECT, EmailStatus.TO_CHECK),
+            **_references(client, adresse),
+        }
+        return [Fiche("Case", identifiant, _propres(champs) | {"A_Verifier__c": champs["A_Verifier__c"]})]
+
+    if triage.category == Category.QUOTE:
+        description = coupe("\n".join(p for p in (triage.summary, _extraction_texte(resultat.extraction)) if p), TEXTE_LONG)
+        if client is not None:
+            champs = {
+                "Name": coupe(f"Devis – {triage.summary}", 120),
+                "StageName": "Qualification",
+                "CloseDate": (aujourd_hui + timedelta(days=30)).isoformat(),
+                "Description": description,
+                "Brouillon_Reponse__c": brouillon,
+                "Account": {"Id_Agent__c": id_compte(client)},
+            }
+            return [Fiche("Opportunity", identifiant, _propres(champs))]
+        contact = _contact_extrait(resultat.extraction)
+        local, _, domaine = adresse.partition("@")
+        nom = contact.get("name") or email.sender_name.strip() or local or "Inconnu"
+        entreprise = contact.get("company") or (
+            "Particulier" if domaine in WEBMAILS else domaine
+        ) or "Inconnue"
+        champs = {
+            "LastName": coupe(nom, 80),
+            "Company": coupe(entreprise, TEXTE_COURT),
+            "Email": adresse,
+            "LeadSource": "Email",
+            "Description": description,
+            "Brouillon_Reponse__c": brouillon,
+        }
+        return [Fiche("Lead", identifiant, _propres(champs))]
+
+    return []
