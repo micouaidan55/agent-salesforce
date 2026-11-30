@@ -1,0 +1,7 @@
+.venv/
+.env
+espace_demo/
+__pycache__/
+.sf/
+.sfdx/
+.superpowers/
