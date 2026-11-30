@@ -9,7 +9,7 @@ from agent_relances.outbox import reference
 from agent_relances.storage.repository import StoredReminder
 
 from agent_salesforce.crm import Fiche
-from agent_salesforce.textes import TEXTE_COURT, TEXTE_LONG, TEXTE_MOYEN, coupe, propres
+from agent_salesforce.textes import DESCRIPTION_STANDARD, TEXTE_COURT, TEXTE_LONG, TEXTE_MOYEN, coupe, propres
 
 # « Bloquée par le contrôle » existe dans Salesforce mais n'est pas produit à l'étape A.
 STATUTS = {
@@ -76,7 +76,7 @@ def fiche_reponse(reponse: dict) -> Fiche | None:
     ])
     return Fiche("Task", f"reponse:{reponse['id']}", {
         "Subject": coupe(f"Réponse du client : {reponse['subject']}", TEXTE_COURT),
-        "Description": coupe(description, TEXTE_LONG),
+        "Description": coupe(description, DESCRIPTION_STANDARD),
         "Status": "Not Started",
         "WhatId": {"objet": "Relance__c", "Id_Agent__c": ref},
     })

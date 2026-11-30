@@ -1,5 +1,5 @@
 from agent_salesforce.crm import Fiche
-from agent_salesforce.textes import TEXTE_COURT, TEXTE_LONG, TEXTE_MOYEN, coupe
+from agent_salesforce.textes import DESCRIPTION_STANDARD, TEXTE_COURT, TEXTE_LONG, TEXTE_MOYEN, coupe
 from faux_crm import FauxCrm
 
 
@@ -7,6 +7,7 @@ def test_coupe_respecte_la_limite():
     assert coupe("a" * 300, 255) == "a" * 254 + "…"
     assert coupe(None, 255) is None and coupe("court", 255) == "court"
     assert (TEXTE_COURT, TEXTE_MOYEN, TEXTE_LONG) == (255, 4000, 32768)
+    assert DESCRIPTION_STANDARD == 32000
 
 
 def test_faux_crm_upsert_sans_doublon():

@@ -153,10 +153,21 @@ def test_devis_client_connu_opportunite():
 def test_textes_longs_coupes():
     r = email_trie(Category.COMPLAINT, objet="o" * 400, brouillon="b" * 40000, corps="c" * 40000)
     c = une(r).champs
-    assert len(c["Subject"]) == 255 and len(c["Description"]) <= 32768
-    assert len(c["Brouillon_Reponse__c"]) <= 32768
+    assert len(c["Subject"]) == 255 and len(c["Description"]) == 32000
+    assert len(c["Brouillon_Reponse__c"]) == 32768
     r = email_trie(Category.QUOTE, de="compta@hotel-canuts.fr", resume="r" * 400)
     assert len(une(r).champs["Name"]) == 120
+
+
+def test_descriptions_standard_limitees_a_32000():
+    long = "x" * 40000
+    devis = email_trie(Category.QUOTE, de="compta@hotel-canuts.fr", resume=long)
+    assert len(une(devis).champs["Description"]) == 32000
+    lead = email_trie(Category.QUOTE, de="x@studio-lumen.fr", resume=long)
+    assert len(une(lead).champs["Description"]) == 32000
+    fraude = email_trie(Category.COMPLAINT, EmailStatus.FRAUD)
+    fraude.triage.fraud_reason = long
+    assert len(une(fraude).champs["Description"]) == 32000
 
 
 def test_id_email_stable_et_unique():

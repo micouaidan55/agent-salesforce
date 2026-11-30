@@ -98,3 +98,12 @@ def test_reponse_reference_validee_echeancier_ignoree():
 def test_reponse_reference_validee_sans_reference_dans_l_objet():
     f = fiche_reponse(reponse("Bonjour") | {"reminder_ref": "R-00007"})
     assert f.champs["WhatId"] == {"objet": "Relance__c", "Id_Agent__c": "R-00007"}
+
+
+def test_reponse_description_limitee_a_32000():
+    f = fiche_reponse(reponse() | {"summary": "x" * 40000})
+    assert len(f.champs["Description"]) == 32000
+
+
+def test_texte_de_relance_garde_la_limite_longue():
+    assert len(fiche_relance(relance(body="x" * 40000)).champs["Texte__c"]) == 32768

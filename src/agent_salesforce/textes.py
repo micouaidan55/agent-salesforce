@@ -2,7 +2,9 @@
 
 TEXTE_COURT = 255
 TEXTE_MOYEN = 4000
-TEXTE_LONG = 32768
+TEXTE_LONG = 32768  # champs sur mesure (Brouillon_Reponse__c, Texte__c)
+# Description des objets standard (Case, Lead, Opportunity, Task) : 32 000, pas 32 768.
+DESCRIPTION_STANDARD = 32000
 
 
 def coupe(texte: str | None, limite: int) -> str | None:

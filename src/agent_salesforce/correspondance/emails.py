@@ -11,7 +11,7 @@ from agent_salesforce.clients import (
     WEBMAILS, adresse_propre, id_compte, id_contact, trouver_client,
 )
 from agent_salesforce.crm import Fiche
-from agent_salesforce.textes import TEXTE_COURT, TEXTE_LONG, coupe, propres
+from agent_salesforce.textes import DESCRIPTION_STANDARD, TEXTE_COURT, TEXTE_LONG, coupe, propres
 
 LIMITE_ID = 120
 PRIORITES = {Urgency.HIGH: "High", Urgency.NORMAL: "Medium", Urgency.LOW: "Low"}
@@ -47,7 +47,7 @@ def _tache_fraude(resultat: EmailResult, aujourd_hui: date) -> Fiche:
     lignes += [f"- {s.message}" for s in resultat.fraud_signals]
     return Fiche("Task", id_email(resultat.email, ":fraude"), propres({
         "Subject": coupe(f"Email bloqué : {resultat.email.subject}", TEXTE_COURT),
-        "Description": coupe("\n".join(lignes), TEXTE_LONG),
+        "Description": coupe("\n".join(lignes), DESCRIPTION_STANDARD),
         "Status": "Not Started",
         "Priority": "High",
         "ActivityDate": aujourd_hui.isoformat(),
@@ -85,7 +85,7 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
     identifiant = id_email(email)
 
     if triage.category in LIBELLES:
-        description = coupe(f"{triage.summary}\n\n{email.body}", TEXTE_LONG)
+        description = coupe(f"{triage.summary}\n\n{email.body}", DESCRIPTION_STANDARD)
         champs = {
             "Subject": coupe(email.subject, TEXTE_COURT),
             "Description": description,
@@ -101,7 +101,7 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
         return [Fiche("Case", identifiant, propres(champs) | {"A_Verifier__c": champs["A_Verifier__c"]})]
 
     if triage.category == Category.QUOTE:
-        description = coupe("\n".join(p for p in (triage.summary, _extraction_texte(resultat.extraction)) if p), TEXTE_LONG)
+        description = coupe("\n".join(p for p in (triage.summary, _extraction_texte(resultat.extraction)) if p), DESCRIPTION_STANDARD)
         if client is not None:
             champs = {
                 "Name": coupe(f"Devis – {triage.summary}", 120),
