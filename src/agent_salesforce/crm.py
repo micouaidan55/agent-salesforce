@@ -1,0 +1,163 @@
+"""Client CRM : la fiche, le protocole, et le vrai client Salesforce."""
+
+import json
+import subprocess
+from dataclasses import dataclass
+from typing import Protocol
+from urllib.parse import quote
+
+from simple_salesforce import Salesforce
+from simple_salesforce.exceptions import SalesforceError, SalesforceExpiredSession
+
+CHAMP_EXTERNE = "Id_Agent__c"
+
+# Ordre de suppression : les objets qui dépendent des autres d'abord.
+ORDRE_SUPPRESSION = (
+    "Task", "Relance__c", "Facture__c", "Opportunity", "Case", "Lead", "Contact", "Account",
+)
+
+COMMANDE_CONNEXION = "sf org login web --alias atelier-lumiere"
+
+
+class ErreurCrm(Exception):
+    """Problème de connexion ou de session avec le CRM, message lisible en français."""
+
+
+@dataclass(frozen=True)
+class Fiche:
+    objet: str
+    id_externe: str
+    champs: dict[str, object]
+
+
+@dataclass
+class ResultatEnvoi:
+    id_externe: str
+    ok: bool
+    cree: bool = False
+    erreur: str | None = None
+
+
+class Crm(Protocol):
+    appels: int
+
+    def envoyer(self, fiche: Fiche) -> ResultatEnvoi: ...
+
+    def supprimer_fiches_du_pont(self) -> dict[str, int]: ...
+
+
+def _echappe(valeur: str) -> str:
+    return valeur.replace("\\", "\\\\").replace("'", "\\'")
+
+
+class SalesforceCrm:
+    def __init__(self, sf: Salesforce):
+        self.sf = sf
+        self.appels = 0
+
+    @classmethod
+    def depuis_cli(cls, alias: str) -> "SalesforceCrm":
+        try:
+            sortie = subprocess.run(
+                ["sf", "org", "display", "--target-org", alias, "--json"],
+                capture_output=True, text=True, check=False,
+            )
+        except FileNotFoundError:
+            raise ErreurCrm(
+                "Salesforce CLI (`sf`) est introuvable. Installez-la, puis connectez "
+                f"l'organisation : {COMMANDE_CONNEXION}"
+            ) from None
+        try:
+            resultat = json.loads(sortie.stdout)["result"]
+            if sortie.returncode != 0:
+                raise ValueError("code de retour non nul")
+            jeton, url = resultat["accessToken"], resultat["instanceUrl"]
+        except (ValueError, KeyError, TypeError):
+            raise ErreurCrm(
+                f"L'organisation « {alias} » n'est pas connectée. "
+                f"Connectez-la avec : {COMMANDE_CONNEXION}"
+            ) from None
+        try:
+            return cls(Salesforce(instance_url=url, session_id=jeton))
+        except SalesforceError as e:
+            raise ErreurCrm(f"Connexion à Salesforce impossible : {e}") from e
+
+    # -- requêtes comptées ------------------------------------------------
+
+    def _requete(self, soql: str) -> list[dict]:
+        self.appels += 1
+        return self.sf.query(soql)["records"]
+
+    def _identifiant(self, objet: str, id_externe: str) -> str | None:
+        enregistrements = self._requete(
+            f"SELECT Id FROM {objet} WHERE {CHAMP_EXTERNE} = '{_echappe(id_externe)}'"
+        )
+        return enregistrements[0]["Id"] if enregistrements else None
+
+    # -- envoi ------------------------------------------------------------
+
+    def envoyer(self, fiche: Fiche) -> ResultatEnvoi:
+        try:
+            if fiche.objet == "Task":
+                return self._envoyer_tache(fiche)
+            return self._envoyer_upsert(fiche)
+        except SalesforceExpiredSession as e:
+            raise ErreurCrm(
+                "La session Salesforce a expiré. Reconnectez-vous avec : "
+                f"{COMMANDE_CONNEXION}"
+            ) from e
+        except SalesforceError as e:
+            return ResultatEnvoi(fiche.id_externe, ok=False, erreur=str(e))
+
+    def _envoyer_upsert(self, fiche: Fiche) -> ResultatEnvoi:
+        self.appels += 1
+        statut = getattr(self.sf, fiche.objet).upsert(
+            f"{CHAMP_EXTERNE}/{quote(fiche.id_externe, safe='')}", dict(fiche.champs)
+        )
+        return ResultatEnvoi(fiche.id_externe, ok=True, cree=statut == 201)
+
+    def _envoyer_tache(self, fiche: Fiche) -> ResultatEnvoi:
+        # Task n'a pas d'identifiant externe : on cherche, puis on crée ou on met à jour.
+        champs = dict(fiche.champs)
+        cible = champs.get("WhatId")
+        if isinstance(cible, dict):
+            identifiant = self._identifiant(cible["objet"], cible[CHAMP_EXTERNE])
+            if identifiant is None:
+                return ResultatEnvoi(
+                    fiche.id_externe, ok=False,
+                    erreur=f"référence introuvable : {cible['objet']} {cible[CHAMP_EXTERNE]}",
+                )
+            champs["WhatId"] = identifiant
+        existante = self._identifiant("Task", fiche.id_externe)
+        self.appels += 1
+        if existante is None:
+            self.sf.Task.create({**champs, CHAMP_EXTERNE: fiche.id_externe})
+            return ResultatEnvoi(fiche.id_externe, ok=True, cree=True)
+        self.sf.Task.update(existante, champs)
+        return ResultatEnvoi(fiche.id_externe, ok=True, cree=False)
+
+    # -- remise à zéro ----------------------------------------------------
+
+    def supprimer_fiches_du_pont(self) -> dict[str, int]:
+        supprimees: dict[str, int] = {}
+        for objet in ORDRE_SUPPRESSION:
+            self.appels += 1
+            enregistrements = self.sf.query_all(
+                f"SELECT Id FROM {objet} WHERE {CHAMP_EXTERNE} != null"
+            )["records"]
+            nombre = 0
+            for enregistrement in enregistrements:
+                self.appels += 1
+                try:
+                    getattr(self.sf, objet).delete(enregistrement["Id"])
+                    nombre += 1
+                except SalesforceExpiredSession as e:
+                    raise ErreurCrm(
+                        "La session Salesforce a expiré. Reconnectez-vous avec : "
+                        f"{COMMANDE_CONNEXION}"
+                    ) from e
+                except SalesforceError:
+                    # Déjà supprimée en cascade avec son compte.
+                    continue
+            supprimees[objet] = nombre
+        return supprimees

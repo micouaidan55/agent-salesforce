@@ -1,0 +1,118 @@
+import subprocess
+from unittest.mock import MagicMock
+
+import pytest
+from simple_salesforce.exceptions import (
+    SalesforceExpiredSession,
+    SalesforceMalformedRequest,
+)
+
+from agent_salesforce import crm as module_crm
+from agent_salesforce.crm import ErreurCrm, Fiche, SalesforceCrm
+
+
+def un_crm():
+    sf = MagicMock()
+    return SalesforceCrm(sf), sf
+
+
+def test_upsert_par_identifiant_externe():
+    crm, sf = un_crm()
+    sf.Case.upsert.return_value = 201
+    resultat = crm.envoyer(Fiche("Case", "email:a@b.fr", {"Subject": "S"}))
+    sf.Case.upsert.assert_called_once_with("Id_Agent__c/email%3Aa%40b.fr", {"Subject": "S"})
+    assert resultat.ok and resultat.cree is True and resultat.id_externe == "email:a@b.fr"
+    sf.Case.upsert.return_value = 204
+    assert crm.envoyer(Fiche("Case", "email:a@b.fr", {"Subject": "S"})).cree is False
+    assert crm.appels == 2
+
+
+def test_tache_cree_si_absente_et_resout_what_id():
+    crm, sf = un_crm()
+    sf.query.side_effect = [
+        {"records": [{"Id": "a01"}]},  # WhatId
+        {"records": []},  # Task absente
+    ]
+    sf.Task.create.return_value = {"id": "00T1", "success": True}
+    fiche = Fiche("Task", "tache:1", {"Subject": "Relancer", "WhatId": {"objet": "Relance__c", "Id_Agent__c": "relance:1"}})
+    resultat = crm.envoyer(fiche)
+    assert "FROM Relance__c WHERE Id_Agent__c = 'relance:1'" in sf.query.call_args_list[0].args[0]
+    assert "FROM Task WHERE Id_Agent__c = 'tache:1'" in sf.query.call_args_list[1].args[0]
+    sf.Task.create.assert_called_once_with({"Subject": "Relancer", "WhatId": "a01", "Id_Agent__c": "tache:1"})
+    assert resultat.ok and resultat.cree is True
+    assert crm.appels == 3
+
+
+def test_tache_mise_a_jour_si_presente_et_echappement():
+    crm, sf = un_crm()
+    sf.query.return_value = {"records": [{"Id": "00T9"}]}
+    resultat = crm.envoyer(Fiche("Task", "t'\\1", {"Subject": "S"}))
+    assert "Id_Agent__c = 't\\'\\\\1'" in sf.query.call_args.args[0]
+    sf.Task.update.assert_called_once_with("00T9", {"Subject": "S"})
+    assert resultat.ok and resultat.cree is False
+
+
+def test_tache_reference_introuvable():
+    crm, sf = un_crm()
+    sf.query.return_value = {"records": []}
+    fiche = Fiche("Task", "t:1", {"WhatId": {"objet": "Relance__c", "Id_Agent__c": "relance:9"}})
+    resultat = crm.envoyer(fiche)
+    assert not resultat.ok and resultat.erreur == "référence introuvable : Relance__c relance:9"
+    sf.Task.create.assert_not_called()
+
+
+def test_erreur_salesforce_devient_resultat():
+    crm, sf = un_crm()
+    sf.Lead.upsert.side_effect = SalesforceMalformedRequest("url", 400, "Lead", "champ invalide")
+    resultat = crm.envoyer(Fiche("Lead", "lead:1", {}))
+    assert not resultat.ok and "champ invalide" in resultat.erreur
+
+
+def test_session_expiree_leve_erreur_crm():
+    crm, sf = un_crm()
+    sf.Lead.upsert.side_effect = SalesforceExpiredSession("url", 401, "Lead", "expirée")
+    with pytest.raises(ErreurCrm, match="sf org login web --alias atelier-lumiere"):
+        crm.envoyer(Fiche("Lead", "lead:1", {}))
+
+
+def test_supprimer_fiches_du_pont():
+    crm, sf = un_crm()
+    sf.query_all.side_effect = lambda q: {"records": [{"Id": "x1"}, {"Id": "x2"}] if "FROM Task " in q else []}
+    sf.Task.delete.return_value = 204
+    assert crm.supprimer_fiches_du_pont() == {
+        "Task": 2, "Relance__c": 0, "Facture__c": 0, "Opportunity": 0,
+        "Case": 0, "Lead": 0, "Contact": 0, "Account": 0,
+    }
+    assert sf.Task.delete.call_count == 2
+    assert all("WHERE Id_Agent__c != null" in c.args[0] for c in sf.query_all.call_args_list)
+    assert list(sf.query_all.call_args_list[0].args[0].split()) [3] == "Task"
+
+
+def test_depuis_cli_sans_sf_donne_la_commande(monkeypatch):
+    def absent(*a, **k):
+        raise FileNotFoundError("sf")
+    monkeypatch.setattr(module_crm.subprocess, "run", absent)
+    with pytest.raises(ErreurCrm, match="sf org login web"):
+        SalesforceCrm.depuis_cli("atelier-lumiere")
+
+
+def test_depuis_cli_organisation_non_connectee(monkeypatch):
+    monkeypatch.setattr(
+        module_crm.subprocess, "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 1, stdout="{}", stderr="pas connectée"),
+    )
+    with pytest.raises(ErreurCrm, match="sf org login web --alias atelier-lumiere"):
+        SalesforceCrm.depuis_cli("atelier-lumiere")
+
+
+def test_depuis_cli_construit_le_client(monkeypatch):
+    sortie = '{"result": {"accessToken": "tok", "instanceUrl": "https://x.my.salesforce.com"}}'
+    monkeypatch.setattr(
+        module_crm.subprocess, "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=sortie, stderr=""),
+    )
+    faux = MagicMock()
+    monkeypatch.setattr(module_crm, "Salesforce", faux)
+    crm = SalesforceCrm.depuis_cli("atelier-lumiere")
+    faux.assert_called_once_with(instance_url="https://x.my.salesforce.com", session_id="tok")
+    assert crm.appels == 0
