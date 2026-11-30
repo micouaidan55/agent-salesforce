@@ -10,3 +10,8 @@ def coupe(texte: str | None, limite: int) -> str | None:
     if texte is None or len(texte) <= limite:
         return texte
     return texte[: limite - 1] + "…"
+
+
+def propres(champs: dict) -> dict:
+    """Retire les valeurs vides : on n'envoie jamais de chaîne vide ni de None."""
+    return {cle: valeur for cle, valeur in champs.items() if valeur not in (None, "")}

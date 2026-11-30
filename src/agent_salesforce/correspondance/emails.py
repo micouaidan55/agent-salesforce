@@ -11,7 +11,7 @@ from agent_salesforce.clients import (
     WEBMAILS, adresse_propre, id_compte, id_contact, trouver_client,
 )
 from agent_salesforce.crm import Fiche
-from agent_salesforce.textes import TEXTE_COURT, TEXTE_LONG, coupe
+from agent_salesforce.textes import TEXTE_COURT, TEXTE_LONG, coupe, propres
 
 LIMITE_ID = 120
 PRIORITES = {Urgency.HIGH: "High", Urgency.NORMAL: "Medium", Urgency.LOW: "Low"}
@@ -32,11 +32,6 @@ def id_email(email: Email, suffixe: str = "") -> str:
     return identifiant[:place] + empreinte + suffixe
 
 
-def _propres(champs: dict) -> dict:
-    """Retire les valeurs vides : on n'envoie jamais de chaîne vide ni de None."""
-    return {cle: valeur for cle, valeur in champs.items() if valeur not in (None, "")}
-
-
 def _references(client: Client | None, adresse: str) -> dict:
     if client is None:
         return {}
@@ -50,7 +45,7 @@ def _tache_fraude(resultat: EmailResult, aujourd_hui: date) -> Fiche:
     raison = resultat.triage.fraud_reason if resultat.triage else ""
     lignes = [raison] if raison else []
     lignes += [f"- {s.message}" for s in resultat.fraud_signals]
-    return Fiche("Task", id_email(resultat.email, ":fraude"), _propres({
+    return Fiche("Task", id_email(resultat.email, ":fraude"), propres({
         "Subject": coupe(f"Email bloqué : {resultat.email.subject}", TEXTE_COURT),
         "Description": coupe("\n".join(lignes), TEXTE_LONG),
         "Status": "Not Started",
@@ -103,7 +98,7 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
             "A_Verifier__c": resultat.status in (EmailStatus.SUSPECT, EmailStatus.TO_CHECK),
             **_references(client, adresse),
         }
-        return [Fiche("Case", identifiant, _propres(champs) | {"A_Verifier__c": champs["A_Verifier__c"]})]
+        return [Fiche("Case", identifiant, propres(champs) | {"A_Verifier__c": champs["A_Verifier__c"]})]
 
     if triage.category == Category.QUOTE:
         description = coupe("\n".join(p for p in (triage.summary, _extraction_texte(resultat.extraction)) if p), TEXTE_LONG)
@@ -116,7 +111,7 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
                 "Brouillon_Reponse__c": brouillon,
                 "Account": {"Id_Agent__c": id_compte(client)},
             }
-            return [Fiche("Opportunity", identifiant, _propres(champs))]
+            return [Fiche("Opportunity", identifiant, propres(champs))]
         contact = _contact_extrait(resultat.extraction)
         local, _, domaine = adresse.partition("@")
         nom = contact.get("name") or email.sender_name.strip() or local or "Inconnu"
@@ -131,6 +126,6 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
             "Description": description,
             "Brouillon_Reponse__c": brouillon,
         }
-        return [Fiche("Lead", identifiant, _propres(champs))]
+        return [Fiche("Lead", identifiant, propres(champs))]
 
     return []
