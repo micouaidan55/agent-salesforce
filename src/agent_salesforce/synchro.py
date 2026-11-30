@@ -73,6 +73,9 @@ def fiches_de_la_matinee(m: Matinee, aujourd_hui: date) -> list[Fiche]:
     for r in m.relances:
         if r.client_key not in connus:
             inconnus.setdefault(r.client_key, r.client_name)
+    for nom in m.fiches_manquantes:
+        if nom.strip() and client_key(nom) not in connus:
+            inconnus.setdefault(client_key(nom), nom)
 
     fiches: list[Fiche] = []
     for client in m.clients:

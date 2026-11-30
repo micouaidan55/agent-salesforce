@@ -175,3 +175,13 @@ def test_deux_synchronisations_sans_doublon_de_relance(tmp_path, monkeypatch):
     assert sorted(cle[1] for cle in crm.fiches if cle[0] == "Relance__c") == relances
     assert second.crees["Relance__c"] == 0
     assert second.mis_a_jour["Relance__c"] == len(relances)
+
+
+def test_tache_fiche_manquante_rattachee_au_compte():
+    fiches = fiches_de_la_matinee(matinee(fiches_manquantes=["Imprimerie Dupont"]), AUJOURDHUI)
+    tache = next(f for f in fiches if f.id_externe == "fiche-manquante:imprimerie dupont")
+    assert tache.champs["WhatId"] == {"objet": "Account", "Id_Agent__c": "client:imprimerie dupont"}
+    ids = [(f.objet, f.id_externe) for f in fiches]
+    assert ids.index(("Account", "client:imprimerie dupont")) < ids.index(("Task", tache.id_externe))
+    crm = FauxCrm()
+    assert envoyer(fiches, crm).erreurs == []

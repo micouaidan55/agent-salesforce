@@ -65,6 +65,7 @@ def test_fiche_manquante():
     f = fiche_fiche_manquante("Hôtel des Canuts")
     assert (f.objet, f.id_externe) == ("Task", "fiche-manquante:hotel des canuts")
     assert f.champs["Subject"] == "Compléter la fiche client : Hôtel des Canuts"
+    assert f.champs["WhatId"] == {"objet": "Account", "Id_Agent__c": "client:hotel des canuts"}
 
 
 def reponse(objet="Re: Relance [Réf. R-00007]", suspect=False):

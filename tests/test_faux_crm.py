@@ -61,3 +61,11 @@ def test_supprimer_ne_touche_que_les_fiches_du_pont():
         "Case": 0, "Lead": 0, "Contact": 0, "Account": 2,
     }
     assert list(crm.fiches) == [("Account", "")]
+
+
+def test_faux_crm_what_id_vers_un_compte():
+    crm = FauxCrm()
+    tache = Fiche("Task", "t:2", {"WhatId": {"objet": "Account", "Id_Agent__c": "client:z"}})
+    assert "référence introuvable : Account client:z" == crm.envoyer(tache).erreur
+    crm.envoyer(Fiche("Account", "client:z", {"Name": "Z"}))
+    assert crm.envoyer(tache).ok

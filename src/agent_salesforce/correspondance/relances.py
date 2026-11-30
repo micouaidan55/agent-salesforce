@@ -63,11 +63,13 @@ def fiche_relance(relance: StoredReminder) -> Fiche:
 
 
 def fiche_fiche_manquante(nom_client: str) -> Fiche:
-    """Tâche : l'adresse email du client manque, aucune relance n'est possible."""
-    return Fiche("Task", f"fiche-manquante:{client_key(nom_client)}", {
+    """Tâche sur le compte du client : son adresse email manque, aucune relance n'est possible."""
+    cle = client_key(nom_client)
+    return Fiche("Task", f"fiche-manquante:{cle}", {
         "Subject": coupe(f"Compléter la fiche client : {nom_client}", TEXTE_COURT),
         "Description": "Adresse email manquante : aucune relance n'est possible tant que la fiche n'est pas complétée.",
         "Status": "Not Started",
+        "WhatId": {"objet": "Account", "Id_Agent__c": f"client:{cle}"},
     })
 
 

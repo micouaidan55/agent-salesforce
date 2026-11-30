@@ -141,3 +141,12 @@ def test_supprimer_signale_les_autres_echecs():
     with pytest.raises(ErreurCrm, match="Account : 1 échec"):
         crm.supprimer_fiches_du_pont()
     assert sf.Account.delete.call_count == 2
+
+
+def test_tache_rattachee_a_un_compte():
+    crm, sf = un_crm()
+    sf.query.side_effect = [{"records": [{"Id": "001A"}]}, {"records": []}]
+    fiche = Fiche("Task", "fiche-manquante:x", {"Subject": "S", "WhatId": {"objet": "Account", "Id_Agent__c": "client:x"}})
+    assert crm.envoyer(fiche).ok
+    assert "FROM Account WHERE Id_Agent__c = 'client:x'" in sf.query.call_args_list[0].args[0]
+    sf.Task.create.assert_called_once_with({"Subject": "S", "WhatId": "001A", "Id_Agent__c": "fiche-manquante:x"})
