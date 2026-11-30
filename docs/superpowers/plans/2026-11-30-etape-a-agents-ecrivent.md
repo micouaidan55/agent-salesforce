@@ -67,7 +67,7 @@ agent-salesforce/
 
 ---
 
-### Tâche 1 : squelette, configuration et espace de démo
+### Task 1: squelette, configuration et espace de démo
 
 **Files:**
 - Create: `pyproject.toml`, `.gitignore`, `.env.example`, `src/agent_salesforce/__init__.py`, `src/agent_salesforce/config.py`, `src/agent_salesforce/espace.py`, `scripts/figer_demo.py`, `demo/instantane/` (généré)
@@ -119,7 +119,7 @@ def test_assurer_ne_refait_pas_un_espace_pret(tmp_path): ...
 
 ---
 
-### Tâche 2 : métadonnées Salesforce
+### Task 2: métadonnées Salesforce
 
 **Files:**
 - Create: `sfdx-project.json` (`packageDirectories: [{"path": "force-app", "default": true}]`, `sourceApiVersion` : la plus récente proposée par `sf` au moment de la construction)
@@ -161,7 +161,7 @@ Champ commun à **Account, Contact, Case, Lead, Opportunity, Facture__c, Relance
 
 ---
 
-### Tâche 3 : le client CRM (vrai et faux)
+### Task 3: le client CRM (vrai et faux)
 
 **Files:**
 - Create: `src/agent_salesforce/crm.py`, `src/agent_salesforce/textes.py`, `tests/faux_crm.py`
@@ -206,7 +206,7 @@ def test_depuis_cli_sans_sf_donne_la_commande(monkeypatch):
 
 ---
 
-### Tâche 4 : comptes, contacts et rattachement d'un expéditeur
+### Task 4: comptes, contacts et rattachement d'un expéditeur
 
 **Files:**
 - Create: `src/agent_salesforce/clients.py`, `src/agent_salesforce/correspondance/__init__.py`, `src/agent_salesforce/correspondance/comptes.py`
@@ -237,7 +237,7 @@ def test_client_sans_email_pas_de_contact(): ...
 
 ---
 
-### Tâche 5 : correspondance email → Salesforce
+### Task 5: correspondance email → Salesforce
 
 **Files:**
 - Create: `src/agent_salesforce/correspondance/emails.py`, `tests/fabriques.py`
@@ -285,7 +285,7 @@ def test_id_email_stable_et_unique(): ...             # même message_id → mê
 
 ---
 
-### Tâche 6 : factures émises et relances
+### Task 6: factures émises et relances
 
 **Files:**
 - Create: `src/agent_salesforce/correspondance/factures.py`, `src/agent_salesforce/correspondance/relances.py`
@@ -321,7 +321,7 @@ def test_reponse_suspecte_ou_sans_reference_ignoree(): ...
 
 ---
 
-### Tâche 7 : lecture des agents
+### Task 7: lecture des agents
 
 **Files:**
 - Create: `src/agent_salesforce/sources.py`
@@ -354,7 +354,7 @@ def test_tri_un_email_en_erreur_n_arrete_pas_les_autres(espace, monkeypatch): ..
 
 ---
 
-### Tâche 8 : synchronisation, rapport et nettoyage
+### Task 8: synchronisation, rapport et nettoyage
 
 **Files:**
 - Create: `src/agent_salesforce/synchro.py`
@@ -386,7 +386,7 @@ def test_nettoyage_puis_resynchronisation(): ...  # supprimer_fiches_du_pont pui
 
 ---
 
-### Tâche 9 : commandes
+### Task 9: commandes
 
 **Files:**
 - Create: `src/agent_salesforce/cli.py`
@@ -414,7 +414,7 @@ def test_synchroniser_code_1_si_erreurs(monkeypatch): ...
 
 ---
 
-### Tâche 10 : la vraie organisation, la mesure et le README
+### Task 10: la vraie organisation, la mesure et le README
 
 Cette tâche demande **Michael** pour trois gestes qu'un agent ne doit pas faire à sa place (création de compte, connexion) :
 
