@@ -4,7 +4,6 @@ import json
 import subprocess
 from dataclasses import dataclass
 from typing import Protocol
-from urllib.parse import quote
 
 from simple_salesforce import Salesforce
 from simple_salesforce.exceptions import (
@@ -120,11 +119,23 @@ class SalesforceCrm:
             return ResultatEnvoi(fiche.id_externe, ok=False, erreur=str(e))
 
     def _envoyer_upsert(self, fiche: Fiche) -> ResultatEnvoi:
+        # API composite : l'identifiant externe voyage dans le corps, pas dans l'URL, où un
+        # « contact:…@hotel-canuts.fr » finissant par « .fr » passerait pour une extension de format.
         self.appels += 1
-        statut = getattr(self.sf, fiche.objet).upsert(
-            f"{CHAMP_EXTERNE}/{quote(fiche.id_externe, safe='')}", dict(fiche.champs)
+        corps = {"allOrNone": False, "records": [
+            {"attributes": {"type": fiche.objet}, CHAMP_EXTERNE: fiche.id_externe, **fiche.champs},
+        ]}
+        reponse = self.sf.restful(
+            f"composite/sobjects/{fiche.objet}/{CHAMP_EXTERNE}", method="PATCH", json=corps,
         )
-        return ResultatEnvoi(fiche.id_externe, ok=True, cree=statut == 201)
+        resultat = (reponse or [{}])[0]
+        if not resultat.get("success"):
+            erreurs = resultat.get("errors") or [{}]
+            message = "; ".join(
+                f"{e.get('statusCode', 'ERREUR')} : {e.get('message', 'refusée sans détail')}" for e in erreurs
+            )
+            return ResultatEnvoi(fiche.id_externe, ok=False, erreur=message)
+        return ResultatEnvoi(fiche.id_externe, ok=True, cree=bool(resultat.get("created")))
 
     def _envoyer_tache(self, fiche: Fiche) -> ResultatEnvoi:
         # Task n'a pas d'identifiant externe : on cherche, puis on crée ou on met à jour.

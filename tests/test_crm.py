@@ -18,15 +18,36 @@ def un_crm():
     return SalesforceCrm(sf), sf
 
 
-def test_upsert_par_identifiant_externe():
+def reponse_composite(**kw):
+    return [{"id": "500x", "success": True, "created": True, "errors": []} | kw]
+
+
+def test_upsert_par_identifiant_externe_via_l_api_composite():
+    # L'identifiant voyage dans le corps, jamais dans l'URL (« .fr » y passerait pour une extension).
     crm, sf = un_crm()
-    sf.Case.upsert.return_value = 201
-    resultat = crm.envoyer(Fiche("Case", "email:a@b.fr", {"Subject": "S"}))
-    sf.Case.upsert.assert_called_once_with("Id_Agent__c/email%3Aa%40b.fr", {"Subject": "S"})
-    assert resultat.ok and resultat.cree is True and resultat.id_externe == "email:a@b.fr"
-    sf.Case.upsert.return_value = 204
-    assert crm.envoyer(Fiche("Case", "email:a@b.fr", {"Subject": "S"})).cree is False
+    sf.restful.return_value = reponse_composite()
+    resultat = crm.envoyer(Fiche("Contact", "contact:compta@hotel-canuts.fr", {"LastName": "D"}))
+    appel = sf.restful.call_args
+    assert appel.args == ("composite/sobjects/Contact/Id_Agent__c",)
+    assert appel.kwargs["method"] == "PATCH"
+    assert appel.kwargs["json"] == {"allOrNone": False, "records": [{
+        "attributes": {"type": "Contact"}, "Id_Agent__c": "contact:compta@hotel-canuts.fr", "LastName": "D",
+    }]}
+    assert resultat.ok and resultat.cree is True and resultat.id_externe == "contact:compta@hotel-canuts.fr"
+    sf.restful.return_value = reponse_composite(created=False)
+    assert crm.envoyer(Fiche("Contact", "contact:compta@hotel-canuts.fr", {"LastName": "D"})).cree is False
     assert crm.appels == 2
+    sf.Contact.upsert.assert_not_called()
+
+
+def test_upsert_refuse_par_salesforce():
+    crm, sf = un_crm()
+    sf.restful.return_value = reponse_composite(success=False, created=False, id=None, errors=[
+        {"statusCode": "REQUIRED_FIELD_MISSING", "message": "Champs requis manquants : [LastName]", "fields": ["LastName"]},
+    ])
+    resultat = crm.envoyer(Fiche("Contact", "contact:x@y.fr", {}))
+    assert not resultat.ok and not resultat.cree
+    assert resultat.erreur == "REQUIRED_FIELD_MISSING : Champs requis manquants : [LastName]"
 
 
 def test_tache_cree_si_absente_et_resout_what_id():
@@ -65,14 +86,14 @@ def test_tache_reference_introuvable():
 
 def test_erreur_salesforce_devient_resultat():
     crm, sf = un_crm()
-    sf.Lead.upsert.side_effect = SalesforceMalformedRequest("url", 400, "Lead", "champ invalide")
+    sf.restful.side_effect = SalesforceMalformedRequest("url", 400, "Lead", "champ invalide")
     resultat = crm.envoyer(Fiche("Lead", "lead:1", {}))
     assert not resultat.ok and "champ invalide" in resultat.erreur
 
 
 def test_session_expiree_leve_erreur_crm():
     crm, sf = un_crm()
-    sf.Lead.upsert.side_effect = SalesforceExpiredSession("url", 401, "Lead", "expirée")
+    sf.restful.side_effect = SalesforceExpiredSession("url", 401, "Lead", "expirée")
     with pytest.raises(ErreurCrm, match="sf org login web --alias atelier-lumiere"):
         crm.envoyer(Fiche("Lead", "lead:1", {}))
 
