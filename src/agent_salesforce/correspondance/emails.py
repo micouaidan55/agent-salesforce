@@ -22,12 +22,14 @@ LIBELLES = {
 }
 
 
-def id_email(email: Email) -> str:
+def id_email(email: Email, suffixe: str = "") -> str:
+    """Identifiant externe (120 caractères au plus, suffixe compris), stable et unique."""
     identifiant = f"email:{email.message_id.strip().strip('<>').strip()}"
-    if len(identifiant) <= LIMITE_ID:
-        return identifiant
+    if len(identifiant) + len(suffixe) <= LIMITE_ID:
+        return identifiant + suffixe
     empreinte = hashlib.sha256(email.message_id.encode()).hexdigest()[:12]
-    return identifiant[:LIMITE_ID] + empreinte
+    place = LIMITE_ID - len(suffixe) - len(empreinte)
+    return identifiant[:place] + empreinte + suffixe
 
 
 def _propres(champs: dict) -> dict:
@@ -48,7 +50,7 @@ def _tache_fraude(resultat: EmailResult, aujourd_hui: date) -> Fiche:
     raison = resultat.triage.fraud_reason if resultat.triage else ""
     lignes = [raison] if raison else []
     lignes += [f"- {s.message}" for s in resultat.fraud_signals]
-    return Fiche("Task", f"{id_email(resultat.email)}:fraude", _propres({
+    return Fiche("Task", id_email(resultat.email, ":fraude"), _propres({
         "Subject": coupe(f"Email bloqué : {resultat.email.subject}", TEXTE_COURT),
         "Description": coupe("\n".join(lignes), TEXTE_LONG),
         "Status": "Not Started",

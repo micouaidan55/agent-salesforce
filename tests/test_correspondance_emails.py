@@ -164,5 +164,15 @@ def test_id_email_stable_et_unique():
     assert id_email(a) == "email:abc@x.fr" == id_email(a)
     long1 = email_trie(Category.INFORMATION, message_id="<" + "a" * 200 + "1@x.fr>").email
     long2 = email_trie(Category.INFORMATION, message_id="<" + "a" * 200 + "2@x.fr>").email
-    assert len(id_email(long1)) <= 140 and id_email(long1) != id_email(long2)
+    assert len(id_email(long1)) <= 120 and id_email(long1) != id_email(long2)
     assert id_email(long1) == id_email(long1)
+
+
+def test_id_tache_fraude_borne_stable_et_distinct():
+    r = email_trie(Category.COMPLAINT, EmailStatus.FRAUD, message_id="<" + "a" * 200 + "1@x.fr>")
+    f = une(r)
+    assert len(f.id_externe) <= 120
+    assert f.id_externe == une(r).id_externe
+    assert f.id_externe != id_email(r.email)
+    court = email_trie(Category.COMPLAINT, EmailStatus.FRAUD, message_id="<c@x.fr>")
+    assert une(court).id_externe == "email:c@x.fr:fraude"
