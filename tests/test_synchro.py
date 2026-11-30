@@ -185,3 +185,21 @@ def test_tache_fiche_manquante_rattachee_au_compte():
     assert ids.index(("Account", "client:imprimerie dupont")) < ids.index(("Task", tache.id_externe))
     crm = FauxCrm()
     assert envoyer(fiches, crm).erreurs == []
+
+
+def test_compte_minimal_d_une_relance_prend_sa_cle():
+    # La clé d'agent-relances fait foi, même si elle ne se déduit pas du nom affiché.
+    m = matinee(clients=[], factures=[], emails=[], reponses=[], fiches_manquantes=[],
+                relances=[relance("bureau plus lyon", "Bureau Plus")])
+    fiches = fiches_de_la_matinee(m, AUJOURDHUI)
+    assert ("Account", "client:bureau plus lyon") in [(f.objet, f.id_externe) for f in fiches]
+    assert envoyer(fiches, FauxCrm()).erreurs == []
+
+
+def test_reclamation_du_contact_client_rattachee_sans_erreur():
+    m = matinee(emails=[email_trie(Category.COMPLAINT, de="compta@hotel-canuts.fr", message_id="<r@x>")])
+    fiches = fiches_de_la_matinee(m, AUJOURDHUI)
+    cas = next(f for f in fiches if f.objet == "Case")
+    assert cas.champs["Contact"] == {"Id_Agent__c": "contact:compta@hotel-canuts.fr"}
+    rapport = envoyer(fiches, FauxCrm())
+    assert rapport.erreurs == [] and rapport.crees["Case"] == 1

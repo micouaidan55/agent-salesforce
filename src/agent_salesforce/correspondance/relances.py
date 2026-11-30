@@ -45,7 +45,8 @@ def fiche_relance(relance: StoredReminder) -> Fiche:
     """La référence R-xxxxx est celle de agent-relances : le numéro de la relance, sur 5 chiffres."""
     ref = reference("R", relance.id)
     lignes = [
-        f"{f.number} — {euros(f.amount)} — {f.days_late} jours de retard" for f in relance.invoices
+        f"{f.number} — {euros(f.amount)} — {f.days_late} jour{'s' if f.days_late > 1 else ''} de retard"
+        for f in relance.invoices
     ]
     return Fiche("Relance__c", ref, propres({
         "Name": ref,

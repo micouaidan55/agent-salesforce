@@ -45,7 +45,7 @@ def test_relance_a_valider():
     assert c["Montant_Total__c"] == 1500.5
     assert c["Factures__c"].splitlines() == [
         f"F-1 — {euros(Decimal('1200.50'))} — 44 jours de retard",
-        f"F-2 — {euros(Decimal('300'))} — 1 jours de retard",
+        f"F-2 — {euros(Decimal('300'))} — 1 jour de retard",
     ]
     assert "1 200,50 €" in c["Factures__c"]
     assert c["Problemes__c"] == "Ton trop sec\nMontant à revoir"

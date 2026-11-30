@@ -56,8 +56,8 @@ class Matinee:
     cout_usd: float = 0.0
 
 
-def _compte_minimal(nom: str) -> Fiche:
-    return Fiche("Account", f"client:{client_key(nom)}",
+def _compte_minimal(cle: str, nom: str) -> Fiche:
+    return Fiche("Account", f"client:{cle}",
                  {"Name": coupe(nom.strip(), TEXTE_COURT), "Type": "Customer - Direct"})
 
 
@@ -80,7 +80,7 @@ def fiches_de_la_matinee(m: Matinee, aujourd_hui: date) -> list[Fiche]:
     fiches: list[Fiche] = []
     for client in m.clients:
         fiches.extend(fiches_compte(client))
-    fiches.extend(_compte_minimal(nom) for nom in inconnus.values())
+    fiches.extend(_compte_minimal(cle, nom) for cle, nom in inconnus.items())
     fiches.extend(factures)
     fiches.extend(fiche_relance(r) for r in m.relances)
     fiches.extend(fiche_fiche_manquante(nom) for nom in m.fiches_manquantes)

@@ -68,6 +68,10 @@ def test_espace_refuse_et_valeur_invalide_donnent_2(capsys, monkeypatch):
     monkeypatch.setattr(cli.espace, "reinitialiser", _refus)
     assert cli.main(["reinitialiser"]) == 2
     assert "pas un espace de démo" in capsys.readouterr().err
+    monkeypatch.setenv("SF_DATE", "pas-une-date")
+    assert cli.main(["reinitialiser"]) == 2
+    err = capsys.readouterr().err
+    assert "Erreur" in err and "Traceback" not in err
 
 
 def test_synchroniser_code_1_si_erreurs(capsys, monkeypatch):
