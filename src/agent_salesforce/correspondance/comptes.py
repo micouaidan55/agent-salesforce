@@ -9,7 +9,7 @@ from agent_salesforce.textes import TEXTE_COURT, TEXTE_MOYEN, coupe
 
 def fiches_compte(client: Client) -> list[Fiche]:
     """Un Account, puis un Contact si l'adresse du client est renseignée."""
-    champs: dict[str, object] = {"Name": coupe(client.name, TEXTE_COURT), "Type": "Customer"}
+    champs: dict[str, object] = {"Name": coupe(client.name, TEXTE_COURT), "Type": "Customer - Direct"}
     if client.notes.strip():
         champs["Description"] = coupe(client.notes, TEXTE_MOYEN)
     fiches = [Fiche("Account", id_compte(client), champs)]

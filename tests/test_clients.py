@@ -48,3 +48,10 @@ def test_identifiants():
     assert id_compte(CANUTS) == f"client:{CANUTS.key}"
     assert id_contact(CANUTS) == "contact:compta@hotel-canuts.fr"
     assert id_contact(Client(name="X", email="Compta <A@B.fr> ")) == "contact:a@b.fr"
+
+
+def test_domaine_le_plus_precis_gagne():
+    large = Client(name="Large", email="a@b.fr")
+    precis = Client(name="Precis", email="a@a.b.fr")
+    for ordre in ([large, precis], [precis, large]):
+        assert trouver_client("x@a.b.fr", ordre) is precis

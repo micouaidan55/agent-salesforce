@@ -42,10 +42,12 @@ def trouver_client(adresse: str, clients: list[Client]) -> Client | None:
             return client
     if domaine in WEBMAILS or any(domaine.endswith("." + w) for w in WEBMAILS):
         return None
+    meilleur, longueur = None, 0
     for client in clients:
         domaine_client = adresse_propre(client.email).partition("@")[2]
         if not domaine_client or domaine_client in WEBMAILS:
             continue
         if domaine == domaine_client or domaine.endswith("." + domaine_client):
-            return client
-    return None
+            if len(domaine_client) > longueur:
+                meilleur, longueur = client, len(domaine_client)
+    return meilleur

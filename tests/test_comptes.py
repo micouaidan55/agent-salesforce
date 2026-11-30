@@ -10,7 +10,7 @@ def test_fiches_compte_et_contact():
                contact="Marie Anne Dupont", notes="Paie à 45 jours")
     compte, contact = fiches_compte(c)
     assert (compte.objet, compte.id_externe) == ("Account", id_compte(c))
-    assert compte.champs == {"Name": "Hôtel des Canuts", "Type": "Customer",
+    assert compte.champs == {"Name": "Hôtel des Canuts", "Type": "Customer - Direct",
                              "Description": "Paie à 45 jours"}
     assert (contact.objet, contact.id_externe) == ("Contact", id_contact(c))
     assert contact.champs == {"LastName": "Dupont", "FirstName": "Marie Anne",
