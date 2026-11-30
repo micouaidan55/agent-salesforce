@@ -17,7 +17,7 @@ from agent_salesforce.correspondance.emails import fiches_email
 from agent_salesforce.correspondance.factures import fiche_facture
 from agent_salesforce.correspondance.relances import fiche_fiche_manquante, fiche_reponse, fiche_relance
 from agent_salesforce.crm import Crm, Fiche
-from agent_salesforce.espace import assurer
+from agent_salesforce.espace import reinitialiser
 from agent_salesforce.textes import TEXTE_COURT, coupe
 
 
@@ -110,8 +110,13 @@ def envoyer(fiches: list[Fiche], crm: Crm) -> Rapport:
 
 
 def synchroniser(config: Config, crm: Crm, api) -> Rapport:
+    """Rejoue la matinée : l'espace de démo est toujours remis à zéro avant de lire les agents.
+
+    Sans cette remise à zéro, agent-relances recréerait ses relances en attente sous de
+    nouveaux numéros R-, donc de nouvelles Relance__c à chaque passage.
+    """
     debut = time.perf_counter()
-    chemins = assurer(config)
+    chemins = reinitialiser(config)
     aujourd_hui = config.date
     clients = sources.lire_clients(chemins)
     factures = sources.lire_factures_emises(chemins)

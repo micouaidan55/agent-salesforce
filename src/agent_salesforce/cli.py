@@ -17,8 +17,8 @@ def _parseur() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="agent-salesforce", description="Pont entre les agents et Salesforce.")
     sous = p.add_subparsers(dest="commande", required=True)
     sous.add_parser("reinitialiser", help="remet l'espace de démo à zéro (sans toucher à Salesforce)")
-    s = sous.add_parser("synchroniser", help="envoie les résultats des agents dans Salesforce")
-    s.add_argument("--reinitialiser", action="store_true", help="remet l'espace de démo à zéro avant d'envoyer")
+    sous.add_parser("synchroniser",
+                    help="remet l'espace de démo à zéro, rejoue la matinée et envoie les résultats dans Salesforce")
     n = sous.add_parser("nettoyer-salesforce", help="supprime les fiches créées par le pont dans Salesforce")
     n.add_argument("--oui", action="store_true", help="confirme la suppression")
     return p
@@ -37,8 +37,6 @@ def _executer(args: argparse.Namespace, config: Config) -> int:
         print(f"Espace de démo remis à zéro : {config.espace}")
         return 0
     if args.commande == "synchroniser":
-        if args.reinitialiser:
-            espace.reinitialiser(config)
         rapport = synchroniser(config, SalesforceCrm.depuis_cli(config.alias_org), _api())
         print(rapport.texte())
         return 1 if rapport.erreurs else 0

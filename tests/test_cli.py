@@ -67,10 +67,15 @@ def test_synchroniser_code_1_si_erreurs(capsys, monkeypatch):
     assert "X-1 : refusée" in capsys.readouterr().out
 
 
-def test_synchroniser_ok_reinitialise_et_api_absente(monkeypatch):
+def test_synchroniser_ok_api_absente(monkeypatch):
     appels = []
     monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", lambda alias: CrmEspion())
-    monkeypatch.setattr(cli.espace, "reinitialiser", lambda config: appels.append("reinit"))
     monkeypatch.setattr(cli, "synchroniser", lambda config, crm, api: appels.append(api) or Rapport())
-    assert cli.main(["synchroniser", "--reinitialiser"]) == 0
-    assert appels == ["reinit", None]
+    assert cli.main(["synchroniser"]) == 0
+    assert appels == [None]
+
+
+def test_synchroniser_n_a_plus_d_option_reinitialiser():
+    # La remise à zéro est implicite : synchroniser rejoue toujours la matinée depuis l'instantané.
+    with pytest.raises(SystemExit):
+        cli.main(["synchroniser", "--reinitialiser"])

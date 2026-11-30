@@ -160,3 +160,18 @@ def test_synchroniser_de_bout_en_bout_sans_reseau(tmp_path, monkeypatch):
     assert rapport.cout_usd == pytest.approx(0.35)
     assert rapport.secondes >= 0
     assert (config.espace / ".espace_pret").exists()
+
+
+def test_deux_synchronisations_sans_doublon_de_relance(tmp_path, monkeypatch):
+    # Relances réelles (api=None : modèles de secours) ; seul le tri des emails est remplacé.
+    config = Config(espace=tmp_path / "espace", date=DATE_DEMO, alias_org="test",
+                    instantane=Config.depuis_env().instantane)
+    monkeypatch.setattr(synchro.sources, "trier_boite", lambda c, d, api: ([], 0.0))
+    crm = FauxCrm()
+    premier = synchroniser(config, crm, None)
+    relances = sorted(cle[1] for cle in crm.fiches if cle[0] == "Relance__c")
+    assert relances and premier.crees["Relance__c"] == len(relances)
+    second = synchroniser(config, crm, None)
+    assert sorted(cle[1] for cle in crm.fiches if cle[0] == "Relance__c") == relances
+    assert second.crees["Relance__c"] == 0
+    assert second.mis_a_jour["Relance__c"] == len(relances)
