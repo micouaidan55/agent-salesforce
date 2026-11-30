@@ -1,0 +1,76 @@
+import pytest
+
+import agent_salesforce.cli as cli
+from agent_salesforce.crm import ErreurCrm
+from agent_salesforce.espace import EspaceRefuse
+from agent_salesforce.synchro import Rapport
+
+
+class CrmEspion:
+    def __init__(self):
+        self.supprime = False
+
+    def supprimer_fiches_du_pont(self):
+        self.supprime = True
+        return {"Task": 3, "Account": 2}
+
+
+@pytest.fixture(autouse=True)
+def env_propre(monkeypatch):
+    monkeypatch.setattr(cli, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+
+def interdire_crm(monkeypatch):
+    def _non(alias):
+        raise AssertionError("Salesforce ne doit pas être contacté")
+    monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", _non)
+
+
+def test_nettoyer_sans_oui_ne_supprime_rien(capsys, monkeypatch):
+    interdire_crm(monkeypatch)
+    assert cli.main(["nettoyer-salesforce"]) == 0
+    sortie = capsys.readouterr().out
+    assert "--oui" in sortie and "Id_Agent__c" in sortie and "Account" in sortie
+
+
+def test_nettoyer_avec_oui_affiche_les_comptes(capsys, monkeypatch):
+    crm = CrmEspion()
+    monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", lambda alias: crm)
+    assert cli.main(["nettoyer-salesforce", "--oui"]) == 0
+    assert crm.supprime
+    sortie = capsys.readouterr().out
+    assert "Task : 3" in sortie and "Account : 2" in sortie
+
+
+def test_erreur_crm_message_clair(capsys, monkeypatch):
+    def _echec(alias):
+        raise ErreurCrm("Non connectée. Connectez-la avec : sf org login web --alias x")
+    monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", _echec)
+    assert cli.main(["synchroniser"]) == 2
+    err = capsys.readouterr().err
+    assert "sf org login web" in err and "Traceback" not in err
+
+
+def test_espace_refuse_et_valeur_invalide_donnent_2(capsys, monkeypatch):
+    def _refus(config):
+        raise EspaceRefuse("pas un espace de démo")
+    monkeypatch.setattr(cli.espace, "reinitialiser", _refus)
+    assert cli.main(["reinitialiser"]) == 2
+    assert "pas un espace de démo" in capsys.readouterr().err
+
+
+def test_synchroniser_code_1_si_erreurs(capsys, monkeypatch):
+    monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", lambda alias: CrmEspion())
+    monkeypatch.setattr(cli, "synchroniser", lambda config, crm, api: Rapport(erreurs=[("X-1", "refusée")]))
+    assert cli.main(["synchroniser"]) == 1
+    assert "X-1 : refusée" in capsys.readouterr().out
+
+
+def test_synchroniser_ok_reinitialise_et_api_absente(monkeypatch):
+    appels = []
+    monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", lambda alias: CrmEspion())
+    monkeypatch.setattr(cli.espace, "reinitialiser", lambda config: appels.append("reinit"))
+    monkeypatch.setattr(cli, "synchroniser", lambda config, crm, api: appels.append(api) or Rapport())
+    assert cli.main(["synchroniser", "--reinitialiser"]) == 0
+    assert appels == ["reinit", None]
