@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Statut_Paiement__c</fullName>
+    <formula>IF(NOT(ISBLANK(Payee_Le__c)), "Payée", IF(Echeance__c &lt; TODAY(), "En retard", "À payer"))</formula>
+    <formulaTreatBlanksAs>BlankAsZero</formulaTreatBlanksAs>
+    <label>Paiement</label>
+    <type>Text</type>
+</CustomField>
