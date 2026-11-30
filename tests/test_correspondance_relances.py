@@ -84,3 +84,17 @@ def test_reponse_suspecte_ou_sans_reference_ignoree():
     assert fiche_reponse(reponse(suspect=True)) is None
     assert fiche_reponse(reponse("Bonjour")) is None
     assert fiche_reponse(reponse("Re: plan [Réf. E-00002]")) is None
+
+
+def test_reponse_objet_avec_e_decompose():
+    objet = "Re: Relance [Réf. R-00007]".replace("é", "é")
+    assert fiche_reponse(reponse(objet)).champs["WhatId"]["Id_Agent__c"] == "R-00007"
+
+
+def test_reponse_reference_validee_echeancier_ignoree():
+    assert fiche_reponse(reponse() | {"reminder_ref": "E-00002"}) is None
+
+
+def test_reponse_reference_validee_sans_reference_dans_l_objet():
+    f = fiche_reponse(reponse("Bonjour") | {"reminder_ref": "R-00007"})
+    assert f.champs["WhatId"] == {"objet": "Relance__c", "Id_Agent__c": "R-00007"}

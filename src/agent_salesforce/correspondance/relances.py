@@ -1,6 +1,7 @@
 """Correspondance : relances, fiches clients manquantes et réponses de clients deviennent des fiches."""
 
 import re
+import unicodedata
 
 from agent_relances.formatting import euros
 from agent_relances.models import STAGE_LABELS, ReminderStatus, client_key
@@ -21,6 +22,16 @@ STATUTS = {
 
 # Même motif qu'agent-emails ; les références E- (échéanciers) ne sont pas des Relance__c.
 REFERENCE_RELANCE = re.compile(r"\[Réf\. R-(\d{5})\]")
+REFERENCE_VALIDEE = re.compile(r"R-\d{5}")
+
+
+def _reference_relance(reponse: dict) -> str | None:
+    """Référence validée par agent-relances (`reminder_ref`) ; à défaut, celle de l'objet (NFC)."""
+    validee = (reponse.get("reminder_ref") or "").strip()
+    if validee:
+        return validee if REFERENCE_VALIDEE.fullmatch(validee) else None
+    trouve = REFERENCE_RELANCE.search(unicodedata.normalize("NFC", reponse.get("subject") or ""))
+    return f"R-{trouve.group(1)}" if trouve else None
 
 
 def fiche_relance(relance: StoredReminder) -> Fiche:
@@ -55,8 +66,8 @@ def fiche_fiche_manquante(nom_client: str) -> Fiche:
 
 def fiche_reponse(reponse: dict) -> Fiche | None:
     """Tâche rattachée à la relance citée dans l'objet ; None sans référence R- ou si la réponse est suspecte."""
-    trouve = REFERENCE_RELANCE.search(reponse.get("subject") or "")
-    if reponse.get("suspicious") or not trouve:
+    ref = _reference_relance(reponse)
+    if reponse.get("suspicious") or not ref:
         return None
     description = "\n".join([
         reponse.get("summary") or "",
@@ -67,5 +78,5 @@ def fiche_reponse(reponse: dict) -> Fiche | None:
         "Subject": coupe(f"Réponse du client : {reponse['subject']}", TEXTE_COURT),
         "Description": coupe(description, TEXTE_LONG),
         "Status": "Not Started",
-        "WhatId": {"objet": "Relance__c", "Id_Agent__c": f"R-{trouve.group(1)}"},
+        "WhatId": {"objet": "Relance__c", "Id_Agent__c": ref},
     })
