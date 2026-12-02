@@ -193,11 +193,12 @@ class SalesforceCrm:
 
     def relances_du_pont(self) -> list[EtatRelance]:
         """Les `Relance__c` du pont (Id_Agent__c renseigné), avec la décision prise dans Salesforce."""
-        enregistrements = self._requete(
+        self.appels += 1
+        enregistrements = self.sf.query_all(
             "SELECT Id_Agent__c, Statut__c, Decision__c, Report_Jours__c, Raison_Annulation__c, Objet__c, Texte__c, "
             "Raison_Controle__c "
             "FROM Relance__c WHERE Id_Agent__c != null"
-        )
+        )["records"]
         return [
             EtatRelance(
                 id_externe=e["Id_Agent__c"], statut=e.get("Statut__c") or "", decision=e.get("Decision__c"),

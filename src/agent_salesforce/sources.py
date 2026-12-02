@@ -30,8 +30,6 @@ def bases_relances(c: Chemins):
     return InvoiceSource.open_readonly(c.base_factures), ReminderStore(conn), RecoveryStore(conn)
 
 
-_bases_relances = bases_relances  # ancien nom, gardé
-
 
 def lire_clients(c: Chemins) -> list[Client]:
     _, store, _ = bases_relances(c)

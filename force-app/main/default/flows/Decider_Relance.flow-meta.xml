@@ -110,7 +110,7 @@
         <defaultConnectorLabel>Déjà traitée</defaultConnectorLabel>
         <rules>
             <name>A_decider</name>
-            <conditionLogic>or</conditionLogic>
+            <conditionLogic>(1 OR 2) AND 3</conditionLogic>
             <conditions>
                 <leftValueReference>Relance.Statut__c</leftValueReference>
                 <operator>EqualTo</operator>
@@ -123,6 +123,13 @@
                 <operator>EqualTo</operator>
                 <rightValue>
                     <stringValue>Bloquée par le contrôle</stringValue>
+                </rightValue>
+            </conditions>
+            <conditions>
+                <leftValueReference>Relance.Id_Agent__c</leftValueReference>
+                <operator>IsNull</operator>
+                <rightValue>
+                    <booleanValue>false</booleanValue>
                 </rightValue>
             </conditions>
             <connector>
@@ -170,12 +177,16 @@
         <queriedFields>Ton__c</queriedFields>
         <queriedFields>Factures__c</queriedFields>
         <queriedFields>Raison_Controle__c</queriedFields>
+        <queriedFields>Id_Agent__c</queriedFields>
     </recordLookups>
     <recordUpdates>
         <name>Enregistrer_la_decision</name>
         <label>Enregistrer la décision</label>
         <locationX>176</locationX>
         <locationY>600</locationY>
+        <faultConnector>
+            <targetReference>Ecran_echec</targetReference>
+        </faultConnector>
         <connector>
             <targetReference>Ecran_final</targetReference>
         </connector>
@@ -242,6 +253,22 @@
         <fields>
             <name>Message_deja_traitee</name>
             <fieldText>&lt;p&gt;Cette relance a déjà été traitée.&lt;/p&gt;</fieldText>
+            <fieldType>DisplayText</fieldType>
+        </fields>
+        <showFooter>true</showFooter>
+        <showHeader>true</showHeader>
+    </screens>
+    <screens>
+        <name>Ecran_echec</name>
+        <label>Échec de l'enregistrement</label>
+        <locationX>440</locationX>
+        <locationY>600</locationY>
+        <allowBack>false</allowBack>
+        <allowFinish>true</allowFinish>
+        <allowPause>false</allowPause>
+        <fields>
+            <name>Message_echec</name>
+            <fieldText>&lt;p&gt;L&apos;enregistrement a échoué : {!$Flow.FaultMessage}&lt;/p&gt;</fieldText>
             <fieldType>DisplayText</fieldType>
         </fields>
         <showFooter>true</showFooter>

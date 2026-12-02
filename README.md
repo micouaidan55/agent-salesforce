@@ -74,13 +74,13 @@ Le circuit :
 2. Un humain ouvre la relance, lance l'action « Décider » (un Flow à écran) et choisit **Approuver**, **Reporter** ou **Annuler** (raison obligatoire). Il peut corriger le texte.
 3. `appliquer-decisions` lit ces décisions et les rejoue dans agent-relances.
 
-**Le code a le dernier mot.** Une relance approuvée n'est « Validée » qu'après le contrôle d'agent-relances (montants, facture déjà payée, etc.). Si le contrôle refuse, la relance passe en « Bloquée par le contrôle », la raison s'écrit en clair, la décision est vidée et un Flow crée la tâche « Relance bloquée par le contrôle : R-… ». Rien n'est jamais envoyé : une relance validée produit seulement un fichier `.eml` dans la boîte d'envoi de l'espace de démo. Les règles de validation Salesforce empêchent aussi d'annuler sans raison ou de valider sans approbation.
+**Le code a le dernier mot.** Une relance approuvée n'est « Validée » qu'après le contrôle d'agent-relances (montants, facture déjà payée, etc.). Si le contrôle refuse, la relance passe en « Bloquée par le contrôle », la raison s'écrit en clair, la décision est vidée et un Flow crée la tâche « Relance bloquée par le contrôle : R-… ». Rien n'est jamais envoyé : une relance validée produit seulement un fichier `.eml` dans la boîte d'envoi de l'espace de démo. Les règles de validation Salesforce empêchent aussi d'annuler sans raison ou de valider sans approbation. La raison s'écrit en clair sur la fiche, par exemple « Montant absent : 5 235,60 € / Montant non prévu : 5 325,60 € ». Sur la fiche, tous les champs sont en lecture seule : on ne décide, et on ne corrige l'objet et le texte, que par le bouton « Décider ».
 
 ![Écran « Votre décision » du Flow](docs/captures/decider.png)
 
-![Relance bloquée par le contrôle, avec sa raison et sa tâche](docs/captures/relance-bloquee.png)
+![Relance bloquée par le contrôle, avec son statut et la tâche créée pour l'humain](docs/captures/relance-bloquee.png)
 
-La fiche d'un client affiche une chronologie (composant Lightning, Apex) qui mélange ses emails, factures, relances et réponses. Un rapport « Impayés par client » donne le total dû : 11 factures, 21 685,90 € TTC.
+La fiche d'un client affiche une chronologie (composant Lightning, Apex) qui mélange ses emails, factures et relances (et les réponses des clients quand il y en a). Un rapport « Impayés par client » donne le total dû : 11 factures, 21 685,90 € TTC.
 
 ![Fiche Hôtel des Canuts avec la chronologie](docs/captures/chronologie.png)
 
@@ -128,16 +128,18 @@ Chiffres mesurés sur la vraie organisation :
 
 ```bash
 uv run agent-salesforce synchroniser          # remet l'espace de démo à zéro, rejoue la matinée, écrit dans Salesforce
-uv run agent-salesforce nettoyer-salesforce   # liste ce qui serait supprimé ; ajouter --oui pour confirmer
+uv run agent-salesforce nettoyer-salesforce   # liste ce qui serait supprimé ; ajouter --oui pour confirmer (efface aussi les décisions prises dans Salesforce)
 uv run agent-salesforce appliquer-decisions   # applique les décisions prises dans Salesforce, sans appel à Claude
 uv run agent-salesforce reinitialiser         # remet l'espace de démo local à zéro, sans toucher à Salesforce
 ```
+
+`nettoyer-salesforce` supprime aussi les décisions prises dans Salesforce (relances validées, bloquées, textes corrigés) : elles ne seront pas rejouées. `synchroniser` rejoue au contraire les décisions déjà prises dans Salesforce et ne réécrit jamais ce que l'humain possède (texte, statut, raison).
 
 ## Tests
 
 ```bash
 uv run pytest -q                  # 205 tests, sans clé d'API ni organisation Salesforce
-uv run pytest -m salesforce -q    # 3 tests d'intégration sur la vraie organisation (elle est nettoyée avant et après)
+uv run pytest -m salesforce -q    # 3 tests d'intégration sur la vraie organisation (elle est nettoyée avant et après : les décisions prises dans Salesforce sont donc supprimées, elles ne seront pas rejouées)
 ```
 
 ## La suite

@@ -96,8 +96,8 @@ def test_reference_inconnue_avertit(espace):
     resultats, avertissements = appliquer([decision("R-00999"), decision("R-XYZ")], espace, JOUR)
     assert resultats == []
     assert avertissements == [
-        "R-00999 : introuvable dans agent-relances, décision ignorée",
-        "R-XYZ : introuvable dans agent-relances, décision ignorée",
+        "R-00999 : introuvable dans agent-relances, décision ignorée. Lancez synchroniser pour reconstruire l'espace.",
+        "R-XYZ : introuvable dans agent-relances, décision ignorée. Lancez synchroniser pour reconstruire l'espace.",
     ]
 
 
@@ -115,10 +115,11 @@ def test_decisions_a_appliquer_filtre():
         etat("R-00005", decision="Annuler", raison="x"),
     ]
     decisions = decisions_a_appliquer(etats)
-    assert [d.reference for d in decisions] == ["R-00001", "R-00004", "R-00005"]
+    assert [d.reference for d in decisions] == ["R-00001", "R-00003", "R-00004", "R-00005"]
     assert decisions[0] == Decision("R-00001", "Approuver", 7, None, "O", "T")
-    assert decisions[1].report_jours == 7 and decisions[1].objet == "" and decisions[1].texte == ""
-    assert decisions[2].raison == "x"
+    assert decisions[1].choix == ""  # statut posé à la main : bloqué plus tard
+    assert decisions[2].report_jours == 7 and decisions[2].objet == "" and decisions[2].texte == ""
+    assert decisions[3].raison == "x"
 
 
 def test_fiches_de_retour_vident_la_decision_si_bloquee():
@@ -160,6 +161,16 @@ def test_choix_inconnu_est_bloque(espace):
     r = resultats[0]
     assert r.statut == "Bloquée par le contrôle"
     assert r.raison == "Décision inconnue : Peut-être. Choisissez Approuver, Reporter ou Annuler."
+    assert fiches_de_retour(resultats)[0].champs["Decision__c"] is None
+    assert statut_en_base(espace, 13).status == ReminderStatus.TO_VALIDATE
+
+
+def test_statut_decision_enregistree_sans_decision_est_bloque(espace):
+    decisions = decisions_a_appliquer([etat("R-00013", decision=None)])
+    resultats, _ = appliquer(decisions, espace, JOUR)
+    r = resultats[0]
+    assert r.statut == "Bloquée par le contrôle"
+    assert r.raison == "Décision absente : utilisez le bouton Décider."
     assert fiches_de_retour(resultats)[0].champs["Decision__c"] is None
     assert statut_en_base(espace, 13).status == ReminderStatus.TO_VALIDATE
 

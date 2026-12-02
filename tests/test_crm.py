@@ -207,14 +207,14 @@ def test_ecritures_passent_les_regles_de_doublon():
 
 def test_relances_du_pont_lues_dans_salesforce():
     crm, sf = un_crm()
-    sf.query.return_value = {"records": [
+    sf.query_all.return_value = {"records": [
         {"attributes": {}, "Id_Agent__c": "R-00013", "Statut__c": "Décision enregistrée", "Decision__c": "Reporter",
          "Report_Jours__c": 14.0, "Raison_Annulation__c": None, "Objet__c": None, "Texte__c": None},
         {"attributes": {}, "Id_Agent__c": "R-00014", "Statut__c": "À valider", "Decision__c": None,
          "Report_Jours__c": None, "Raison_Annulation__c": None, "Objet__c": "O", "Texte__c": "T"},
     ]}
     etats = crm.relances_du_pont()
-    assert sf.query.call_args.args[0] == (
+    assert sf.query_all.call_args.args[0] == (
         "SELECT Id_Agent__c, Statut__c, Decision__c, Report_Jours__c, Raison_Annulation__c, Objet__c, Texte__c, "
         "Raison_Controle__c "
         "FROM Relance__c WHERE Id_Agent__c != null"

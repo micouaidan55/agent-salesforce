@@ -251,7 +251,7 @@ def test_resynchroniser_garde_la_validation(demo):
     crm.envoyes.clear()
     rapport = synchroniser(config, crm, None)
     assert rapport.erreurs == [] and rapport.decisions_reappliquees >= 1
-    assert len(list((config.espace / "boite_envoi").glob("*.eml"))) >= 1
+    assert len(list((config.espace / "boite_envoi").glob("*.eml"))) == 1
     assert relance_sf(crm, "R-00013")["Decision__c"] == "Approuver"
     envoyees = [f for f in crm.envoyes if f.id_externe == "R-00013"]
     assert len(envoyees) == 1 and "Decision__c" not in envoyees[0].champs  # aucun retour
@@ -337,8 +337,7 @@ def test_decision_enregistree_pendant_synchroniser_appliquee_une_fois(demo):
     crm.envoyes.clear()
     rapport = synchroniser(config, crm, None)
     assert rapport.erreurs == [] and rapport.decisions_reappliquees == 1
-    assert len(list((config.espace / "boite_envoi").glob("*R-00013*.eml"))) == 1 or \
-        len(list((config.espace / "boite_envoi").glob("*.eml"))) >= 1
+    assert len(list((config.espace / "boite_envoi").glob("*.eml"))) == 1
     assert len([f for f in crm.envoyes if f.id_externe == "R-00013"]) == 1
     assert relance_sf(crm, "R-00013")["Statut__c"] == "Validée"
     assert relance_sf(crm, "R-00013")["Decision__c"] == "Approuver"

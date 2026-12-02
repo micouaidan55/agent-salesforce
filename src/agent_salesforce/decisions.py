@@ -43,11 +43,11 @@ def decisions_a_appliquer(etats: list[EtatRelance]) -> list[Decision]:
     """Seules les décisions que le Flow vient d'enregistrer : une relance déjà traitée n'est jamais rejouée."""
     decisions = []
     for e in etats:
-        if not e.decision or e.statut != DECISION_ENREGISTREE:
+        if e.statut != DECISION_ENREGISTREE:
             continue
         jours = REPORT_PAR_DEFAUT if e.report_jours is None else e.report_jours
         decisions.append(Decision(
-            reference=e.id_externe, choix=e.decision, report_jours=jours,
+            reference=e.id_externe, choix=e.decision or "", report_jours=jours,
             raison=e.raison_annulation, objet=e.objet or "", texte=e.texte or "",
         ))
     return decisions
@@ -136,10 +136,14 @@ def appliquer(decisions: list[Decision], chemins: Chemins, aujourd_hui: date) ->
     try:
         for d in decisions:
             try:
+                if not d.choix:  # statut « Décision enregistrée » posé à la main, sans passer par le Flow
+                    resultats.append(ResultatDecision(
+                        d.reference, BLOQUEE, "Décision absente : utilisez le bouton Décider.", None))
+                    continue
                 trouve = REFERENCE.fullmatch(d.reference)
                 relance = store.get(int(trouve.group(1))) if trouve else None
                 if relance is None:
-                    avertissements.append(f"{d.reference} : introuvable dans agent-relances, décision ignorée")
+                    avertissements.append(f"{d.reference} : introuvable dans agent-relances, décision ignorée. Lancez synchroniser pour reconstruire l'espace.")
                 elif relance.status != ReminderStatus.TO_VALIDATE:
                     rattrape, message = _rattrapage(d, relance)
                     avertissements.append(message)

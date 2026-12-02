@@ -55,7 +55,7 @@ class FauxCrm:
                 and apres.get("Decision__c") != "Approuver":
             return "FIELD_CUSTOM_VALIDATION_EXCEPTION : Validee_Seulement_Si_Approuvee"
         if apres.get("Decision__c") == "Annuler" and not apres.get("Raison_Annulation__c"):
-            return "FIELD_CUSTOM_VALIDATION_EXCEPTION : Annulation_Exige_Raison"
+            return "FIELD_CUSTOM_VALIDATION_EXCEPTION : Raison_Si_Annulation"
         return None
 
     def relances_du_pont(self) -> list[EtatRelance]:

@@ -243,9 +243,12 @@ def test_flow_decider():
     # la décision d'entrée
     entree_dec = trouve(racine, "decisions", "Statut_ouvert")
     regle = entree_dec.find("m:rules", NS)
-    assert valeur(regle, "conditionLogic") == "or"
-    assert sorted(c[2] for c in conditions(regle)) == ["Bloquée par le contrôle", "À valider"]
-    assert all(c[0] == "Relance.Statut__c" and c[1] == "EqualTo" for c in conditions(regle))
+    assert valeur(regle, "conditionLogic") == "(1 OR 2) AND 3"
+    conds = conditions(regle)
+    assert [c[2] for c in conds[:2]] == ["À valider", "Bloquée par le contrôle"]
+    assert all(c[0] == "Relance.Statut__c" and c[1] == "EqualTo" for c in conds[:2])
+    assert conds[2][:2] == ("Relance.Id_Agent__c", "IsNull")  # fiche inconnue du pont : « déjà traitée »
+    assert regle.findall("m:conditions", NS)[2].findtext("m:rightValue/m:booleanValue", namespaces=NS) == "false"
     assert regle.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_relire"
     defaut = entree_dec.findtext("m:defaultConnector/m:targetReference", namespaces=NS)
     ecran_deja = trouve(racine, "screens", defaut)
@@ -286,6 +289,9 @@ def test_flow_decider():
     assert vide == "varVide"
     assert not [a for a in racine.iter("{%s}assignToReference" % NS["m"]) if a.text == vide]
     assert maj.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_final"
+    echec = trouve(racine, "screens", maj.findtext("m:faultConnector/m:targetReference", namespaces=NS))
+    assert [valeur(c, "fieldText") for c in echec.findall("m:fields", NS)] == [
+        "<p>L'enregistrement a échoué : {!$Flow.FaultMessage}</p>"]
 
     # écran final
     final = trouve(racine, "screens", "Ecran_final")
@@ -316,6 +322,12 @@ def test_action_decider():
     listes = mise_en_page.findall("m:platformActionList/m:platformActionListItems", NS)
     assert [(valeur(i, "actionName"), valeur(i, "actionType")) for i in listes] == [
         ("Relance__c.Decider", "QuickAction")]
+    # la fiche est en lecture seule : toute décision passe par le Flow
+    champs = {valeur(i, "field"): valeur(i, "behavior") for i in mise_en_page.iter("{%s}layoutItems" % NS["m"])}
+    for nom in ("Statut__c", "Decision__c", "Report_Jours__c", "Raison_Annulation__c", "Raison_Controle__c",
+                "Objet__c", "Texte__c", "Montant_Total__c", "Factures__c", "Problemes__c", "Palier__c",
+                "Ton__c", "Source__c", "Date_Preparation__c"):
+        assert champs[nom] == "Readonly", nom
 
 
 def test_flowtest_bloquee():

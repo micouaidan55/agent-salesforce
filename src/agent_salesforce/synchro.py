@@ -70,9 +70,6 @@ def _compte_minimal(cle: str, nom: str) -> Fiche:
                  {"Name": coupe(nom.strip(), TEXTE_COURT), "Type": "Customer - Direct"})
 
 
-CHAMPS_DE_L_HUMAIN = ("Objet__c", "Texte__c", "Statut__c", "Raison_Controle__c")
-
-
 def _fiche_relance_respectueuse(relance: StoredReminder, connues: frozenset[str]) -> Fiche:
     """Une relance déjà dans Salesforce n'y reçoit plus jamais son texte ; encore « à valider », ni statut ni raison."""
     fiche = fiche_relance(relance)

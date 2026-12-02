@@ -33,6 +33,7 @@ def test_nettoyer_sans_oui_ne_supprime_rien(capsys, monkeypatch):
     sortie = capsys.readouterr().out
     assert "--oui" in sortie and "Id_Agent__c" in sortie and "Account" in sortie
     assert "cascade" in sortie and "même créés à la main" in sortie
+    assert "décisions prises dans Salesforce" in sortie and "ne seront pas rejouées" in sortie
 
 
 def test_nettoyer_echecs_donnent_2(capsys, monkeypatch):
