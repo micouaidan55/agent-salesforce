@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Raison_Si_Annulation</fullName>
+    <active>true</active>
+    <description>Annuler une relance exige une raison.</description>
+    <errorConditionFormula>ISPICKVAL(Decision__c, "Annuler") &amp;&amp; ISBLANK(Raison_Annulation__c)</errorConditionFormula>
+    <errorDisplayField>Raison_Annulation__c</errorDisplayField>
+    <errorMessage>Indiquez la raison de l'annulation.</errorMessage>
+</ValidationRule>

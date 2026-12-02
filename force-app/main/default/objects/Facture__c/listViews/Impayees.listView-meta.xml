@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ListView xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Impayees</fullName>
+    <columns>NAME</columns>
+    <columns>Compte__c</columns>
+    <columns>Montant_TTC__c</columns>
+    <columns>Echeance__c</columns>
+    <columns>Statut_Paiement__c</columns>
+    <filterScope>Everything</filterScope>
+    <filters>
+        <field>Statut_Paiement__c</field>
+        <operation>notEqual</operation>
+        <value>Payée</value>
+    </filters>
+    <label>Impayées</label>
+</ListView>

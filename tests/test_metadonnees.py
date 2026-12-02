@@ -34,10 +34,26 @@ CHAMPS = [
     ("Relance__c", "Factures__c", "LongTextArea"),
     ("Relance__c", "Problemes__c", "LongTextArea"),
     ("Relance__c", "Source__c", "Text"),
+    ("Relance__c", "Decision__c", "Picklist"),
+    ("Relance__c", "Report_Jours__c", "Number"),
+    ("Relance__c", "Raison_Annulation__c", "Text"),
+    ("Relance__c", "Raison_Controle__c", "LongTextArea"),
+    ("Relance__c", "Date_Preparation__c", "Date"),
+    ("Case", "Date_Reception__c", "DateTime"),
+    ("Opportunity", "Date_Reception__c", "DateTime"),
 ]
 
+NOUVEAUX_CHAMPS = [
+    ("Relance__c", "Decision__c"), ("Relance__c", "Report_Jours__c"),
+    ("Relance__c", "Raison_Annulation__c"), ("Relance__c", "Raison_Controle__c"),
+    ("Relance__c", "Date_Preparation__c"),
+    ("Case", "Date_Reception__c"), ("Opportunity", "Date_Reception__c"),
+]
+RACINE = OBJETS.parents[3]
+DEFAUT = RACINE / "force-app/main/default"
+
 STATUTS = [
-    "À valider", "Validée", "Reportée", "Annulée",
+    "À valider", "Décision enregistrée", "Validée", "Reportée", "Annulée",
     "À traiter par un humain", "Bloquée par le contrôle",
 ]
 
@@ -121,3 +137,59 @@ def test_projet_sfdx():
 def test_facture_re_parentable():
     # Un upsert renvoie toujours Compte__c : sans re-parentage, Salesforce refuse le 2e passage.
     assert valeur(champ("Facture__c", "Compte__c"), "reparentableMasterDetail") == "true"
+
+
+def test_decisions_de_relance():
+    racine = champ("Relance__c", "Decision__c")
+    valeurs = [v.text for v in racine.findall(".//m:value/m:fullName", NS)]
+    assert valeurs == ["Approuver", "Reporter", "Annuler"]
+    # Le vide veut dire « pas de décision » : la liste n'est pas restreinte.
+    assert valeur(racine.find("m:valueSet", NS), "restricted") in (None, "false")
+
+
+def test_report_par_defaut_7_jours():
+    racine = champ("Relance__c", "Report_Jours__c")
+    assert valeur(racine, "precision") == "2"
+    assert valeur(racine, "scale") == "0"
+    assert valeur(racine, "defaultValue") == "7"
+
+
+def regle(nom):
+    chemin = OBJETS / "Relance__c/validationRules" / f"{nom}.validationRule-meta.xml"
+    assert chemin.exists(), f"règle absente : {chemin}"
+    return ET.parse(chemin).getroot()
+
+
+def test_regles_de_validation():
+    validee = regle("Validee_Seulement_Si_Approuvee")
+    assert valeur(validee, "active") == "true"
+    formule = valeur(validee, "errorConditionFormula")
+    assert "Validée" in formule and "Approuver" in formule
+    annulation = regle("Raison_Si_Annulation")
+    assert valeur(annulation, "active") == "true"
+    formule = valeur(annulation, "errorConditionFormula")
+    assert "Annuler" in formule and "ISBLANK" in formule
+
+
+def test_listes():
+    facture = DEFAUT / "objects/Facture__c/listViews/Impayees.listView-meta.xml"
+    relance = DEFAUT / "objects/Relance__c/listViews/En_Attente_De_Decision.listView-meta.xml"
+    for chemin in (facture, relance):
+        assert chemin.exists(), f"liste absente : {chemin}"
+        assert ET.parse(chemin).getroot().tag.endswith("ListView")
+
+
+def test_permset_couvre_les_champs_de_decision():
+    racine = ET.parse(DEFAUT / "permissionsets/Pont_Agents.permissionset-meta.xml").getroot()
+    droits = {valeur(f, "field"): valeur(f, "editable")
+              for f in racine.findall("m:fieldPermissions", NS)}
+    for objet, nom in NOUVEAUX_CHAMPS:
+        assert droits.get(f"{objet}.{nom}") == "true", f"{objet}.{nom}"
+
+
+def test_rapport_des_impayes():
+    dossier = DEFAUT / "reports/Atelier_Lumiere"
+    assert (DEFAUT / "reports/Atelier_Lumiere.reportFolder-meta.xml").exists()
+    rapport = ET.parse(dossier / "Impayes_Par_Client.report-meta.xml").getroot()
+    assert valeur(rapport, "format") == "Summary"
+    assert "Montant_TTC__c" in ET.tostring(rapport, encoding="unicode")

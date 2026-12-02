@@ -12,6 +12,11 @@
                 <label>À valider</label>
             </value>
             <value>
+                <fullName>Décision enregistrée</fullName>
+                <default>false</default>
+                <label>Décision enregistrée</label>
+            </value>
+            <value>
                 <fullName>Validée</fullName>
                 <default>false</default>
                 <label>Validée</label>

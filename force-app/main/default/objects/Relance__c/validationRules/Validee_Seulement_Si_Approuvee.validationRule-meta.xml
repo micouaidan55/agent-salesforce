@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Validee_Seulement_Si_Approuvee</fullName>
+    <active>true</active>
+    <description>Une relance ne devient Validée qu'après une décision Approuver.</description>
+    <errorConditionFormula>ISPICKVAL(Statut__c, "Validée") &amp;&amp; !ISPICKVAL(Decision__c, "Approuver")</errorConditionFormula>
+    <errorDisplayField>Statut__c</errorDisplayField>
+    <errorMessage>Une relance ne passe à Validée qu'après une décision Approuver.</errorMessage>
+</ValidationRule>
