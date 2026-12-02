@@ -1,6 +1,6 @@
 """Faux CRM en mémoire : mêmes règles de base que Salesforce, sans réseau."""
 
-from agent_salesforce.crm import ORDRE_SUPPRESSION, Fiche, ResultatEnvoi
+from agent_salesforce.crm import ORDRE_SUPPRESSION, EtatRelance, Fiche, ResultatEnvoi
 
 # Relation → objet pointé (Compte__r pointe vers Account).
 RELATIONS = {"Account": "Account", "Contact": "Contact", "Compte__r": "Account"}
@@ -38,8 +38,20 @@ class FauxCrm:
             return ResultatEnvoi(fiche.id_externe, ok=False, erreur=manquante)
         cle = (fiche.objet, fiche.id_externe)
         cree = cle not in self.fiches
-        self.fiches[cle] = dict(fiche.champs)
+        # Comme un upsert Salesforce : les champs envoyés sont fusionnés, une valeur None vide le champ.
+        self.fiches.setdefault(cle, {}).update(fiche.champs)
         return ResultatEnvoi(fiche.id_externe, ok=True, cree=cree)
+
+    def relances_du_pont(self) -> list[EtatRelance]:
+        self.appels += 1
+        return [
+            EtatRelance(
+                id_externe=cle[1], statut=c.get("Statut__c") or "", decision=c.get("Decision__c"),
+                report_jours=c.get("Report_Jours__c"), raison_annulation=c.get("Raison_Annulation__c"),
+                objet=c.get("Objet__c"), texte=c.get("Texte__c"),
+            )
+            for cle, c in self.fiches.items() if cle[0] == "Relance__c" and cle[1]
+        ]
 
     def supprimer_fiches_du_pont(self) -> dict[str, int]:
         # Le pont ne possède que les fiches dont l'identifiant externe est renseigné.

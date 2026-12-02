@@ -101,6 +101,7 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
             "Categorie_Agent__c": libelles[triage.category],
             "Brouillon_Reponse__c": brouillon,
             "A_Verifier__c": resultat.status in (EmailStatus.SUSPECT, EmailStatus.TO_CHECK),
+            "Date_Reception__c": email.received_at.isoformat(),
             **_references(client, adresse),
         }
         return [Fiche("Case", identifiant, propres(champs) | {"A_Verifier__c": champs["A_Verifier__c"]})]
@@ -114,6 +115,7 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
                 "CloseDate": (aujourd_hui + timedelta(days=30)).isoformat(),
                 "Description": description,
                 "Brouillon_Reponse__c": brouillon,
+                "Date_Reception__c": email.received_at.isoformat(),
                 "Account": {"Id_Agent__c": id_compte(client)},
             }
             return [Fiche("Opportunity", identifiant, propres(champs))]

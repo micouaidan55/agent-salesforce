@@ -44,10 +44,24 @@ class ResultatEnvoi:
     erreur: str | None = None
 
 
+@dataclass(frozen=True)
+class EtatRelance:
+    """Ce que Salesforce sait d'une relance du pont : la décision de l'humain et son texte."""
+    id_externe: str
+    statut: str
+    decision: str | None
+    report_jours: int | None
+    raison_annulation: str | None
+    objet: str | None
+    texte: str | None
+
+
 class Crm(Protocol):
     appels: int
 
     def envoyer(self, fiche: Fiche) -> ResultatEnvoi: ...
+
+    def relances_du_pont(self) -> list[EtatRelance]: ...
 
     def supprimer_fiches_du_pont(self) -> dict[str, int]: ...
 
@@ -173,6 +187,23 @@ class SalesforceCrm:
             return ResultatEnvoi(fiche.id_externe, ok=True, cree=True)
         self.sf.Task.update(existante, champs, headers=ENTETE_DOUBLONS)
         return ResultatEnvoi(fiche.id_externe, ok=True, cree=False)
+
+    # -- lecture des décisions --------------------------------------------
+
+    def relances_du_pont(self) -> list[EtatRelance]:
+        """Les `Relance__c` du pont (Id_Agent__c renseigné), avec la décision prise dans Salesforce."""
+        enregistrements = self._requete(
+            "SELECT Id_Agent__c, Statut__c, Decision__c, Report_Jours__c, Raison_Annulation__c, Objet__c, Texte__c "
+            "FROM Relance__c WHERE Id_Agent__c != null"
+        )
+        return [
+            EtatRelance(
+                id_externe=e["Id_Agent__c"], statut=e.get("Statut__c") or "", decision=e.get("Decision__c"),
+                report_jours=int(e["Report_Jours__c"]) if e.get("Report_Jours__c") is not None else None,
+                raison_annulation=e.get("Raison_Annulation__c"), objet=e.get("Objet__c"), texte=e.get("Texte__c"),
+            )
+            for e in enregistrements
+        ]
 
     # -- remise à zéro ----------------------------------------------------
 

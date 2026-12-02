@@ -69,3 +69,22 @@ def test_faux_crm_what_id_vers_un_compte():
     assert "référence introuvable : Account client:z" == crm.envoyer(tache).erreur
     crm.envoyer(Fiche("Account", "client:z", {"Name": "Z"}))
     assert crm.envoyer(tache).ok
+
+
+def test_faux_crm_fusionne_et_vide():
+    crm = FauxCrm()
+    crm.envoyer(Fiche("Relance__c", "R-00001", {"Statut__c": "À valider", "Objet__c": "O", "Decision__c": "Approuver"}))
+    crm.envoyer(Fiche("Relance__c", "R-00001", {"Statut__c": "Bloquée par le contrôle", "Decision__c": None}))
+    champs = crm.fiches[("Relance__c", "R-00001")]
+    assert champs == {"Statut__c": "Bloquée par le contrôle", "Objet__c": "O", "Decision__c": None}
+
+
+def test_faux_crm_relances_du_pont():
+    from agent_salesforce.crm import EtatRelance
+    crm = FauxCrm()
+    crm.envoyer(Fiche("Relance__c", "R-00001", {
+        "Statut__c": "Décision enregistrée", "Decision__c": "Reporter", "Report_Jours__c": 3,
+    }))
+    crm.fiches[("Relance__c", "")] = {"Statut__c": "À valider"}  # saisie à la main : pas du pont
+    crm.envoyer(Fiche("Account", "client:a", {"Name": "A"}))
+    assert crm.relances_du_pont() == [EtatRelance("R-00001", "Décision enregistrée", "Reporter", 3, None, None, None)]

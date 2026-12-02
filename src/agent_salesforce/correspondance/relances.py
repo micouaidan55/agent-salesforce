@@ -11,7 +11,10 @@ from agent_relances.storage.repository import StoredReminder
 from agent_salesforce.crm import Fiche
 from agent_salesforce.textes import DESCRIPTION_STANDARD, TEXTE_COURT, TEXTE_LONG, TEXTE_MOYEN, coupe, propres
 
-# « Bloquée par le contrôle » existe dans Salesforce mais n'est pas produit à l'étape A.
+# Libellés posés par le Flow « Décider » et par le pont (décisions) ; ils ne sont pas dans STATUTS.
+DECISION_ENREGISTREE = "Décision enregistrée"
+BLOQUEE = "Bloquée par le contrôle"
+
 STATUTS = {
     ReminderStatus.TO_VALIDATE: "À valider",
     ReminderStatus.VALIDATED: "Validée",
@@ -60,6 +63,7 @@ def fiche_relance(relance: StoredReminder) -> Fiche:
         "Factures__c": coupe("\n".join(lignes), TEXTE_MOYEN),
         "Problemes__c": coupe("\n".join(relance.problems), TEXTE_MOYEN),
         "Source__c": SOURCES[relance.source],
+        "Date_Preparation__c": relance.prepared_on.isoformat(),
     }))
 
 

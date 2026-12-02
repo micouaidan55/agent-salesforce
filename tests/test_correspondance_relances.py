@@ -43,6 +43,7 @@ def test_relance_a_valider():
     assert c["Ton__c"] == "Ferme" and c["Source__c"] == "Rédigée par Claude, faits vérifiés"
     assert c["Objet__c"] == "Relance" and c["Texte__c"] == "Bonjour,\nmerci de régler."
     assert c["Montant_Total__c"] == 1500.5
+    assert c["Date_Preparation__c"] == "2026-10-15"
     assert c["Factures__c"].splitlines() == [
         f"F-1 — {euros(Decimal('1200.50'))} — 44 jours de retard",
         f"F-2 — {euros(Decimal('300'))} — 1 jour de retard",

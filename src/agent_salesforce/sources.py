@@ -25,13 +25,16 @@ from agent_salesforce.espace import Chemins
 DOMAINES_CONNUS = ("hotel-canuts.fr", "bureauplus.fr", "imprimerie-dupont.fr", "transports-martin.fr")
 
 
-def _bases_relances(c: Chemins):
+def bases_relances(c: Chemins):
     conn = connecter_relances(str(c.base_relances))
     return InvoiceSource.open_readonly(c.base_factures), ReminderStore(conn), RecoveryStore(conn)
 
 
+_bases_relances = bases_relances  # ancien nom, gardé
+
+
 def lire_clients(c: Chemins) -> list[Client]:
-    _, store, _ = _bases_relances(c)
+    _, store, _ = bases_relances(c)
     return store.list_clients()
 
 
@@ -71,14 +74,14 @@ def trier_boite(c: Chemins, aujourd_hui: date, api) -> tuple[list[EmailResult], 
 
 
 def preparer_relances(c: Chemins, aujourd_hui: date, api) -> tuple[list[StoredReminder], list[str], float]:
-    source, store, recovery = _bases_relances(c)
+    source, store, recovery = bases_relances(c)
     resultat = prepare_today(source, store, api, ENTREPRISE, aujourd_hui, recovery=recovery)
     cout = sum(p.usage.cost_usd for p in resultat.prepared)
     return store.list_reminders(), resultat.missing_clients, cout
 
 
 def lire_reponses(c: Chemins, aujourd_hui: date, api) -> tuple[list[dict], float]:
-    source, store, recovery = _bases_relances(c)
+    source, store, recovery = bases_relances(c)
     nouvelles = set(process_replies(Path(c.boite), store, recovery, source, api, ENTREPRISE, DOMAINE, aujourd_hui))
     reponses = recovery.list_replies()
     cout = sum(float(r.get("cost_usd") or 0) for r in reponses if r["id"] in nouvelles)

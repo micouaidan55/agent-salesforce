@@ -20,12 +20,14 @@ class Chemins:
     base_factures: Path
     base_relances: Path
     pieces_jointes: Path
+    boite_envoi: Path
 
 
 def chemins(config: Config) -> Chemins:
     e = config.espace
     return Chemins(boite=e / "boite", base_factures=e / "factures.db", base_relances=e / "relances.db",
-                   pieces_jointes=e / "pieces_jointes")
+                   pieces_jointes=e / "pieces_jointes",
+                   boite_envoi=e / "boite_envoi")
 
 
 def reinitialiser(config: Config) -> Chemins:
@@ -42,6 +44,7 @@ def reinitialiser(config: Config) -> Chemins:
     shutil.copy(config.instantane / "factures.db", c.base_factures)
     shutil.copy(config.instantane / "relances.db", c.base_relances)
     c.pieces_jointes.mkdir()
+    c.boite_envoi.mkdir()
     (e / PRET).write_text("ok\n")
     return c
 

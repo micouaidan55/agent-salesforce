@@ -20,6 +20,7 @@ def test_reinitialiser_recopie_l_instantane(config):
     assert c.base_factures.read_bytes() == b"f"
     assert c.base_relances.read_bytes() == b"r"
     assert c.pieces_jointes.is_dir()
+    assert c.boite_envoi.is_dir()
     assert (config.espace / MARQUEUR).exists()
     assert (config.espace / PRET).exists()
 
