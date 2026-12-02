@@ -146,8 +146,10 @@ def test_rattrapage_d_une_relance_deja_traitee(espace):
     _, store, _ = bases_relances(espace)
     store.postpone(14, 5, JOUR)
     resultats, avertissements = appliquer([decision("R-00009"), decision("R-00014", "Annuler")], espace, JOUR)
-    assert avertissements == ["R-00009 : déjà traitée dans agent-relances, statut recopié",
-                              "R-00014 : déjà traitée dans agent-relances, statut recopié"]
+    assert avertissements == [
+        "R-00009 : déjà traitée dans agent-relances, statut recopié",
+        "R-00014 : Déjà reportée dans agent-relances avant votre décision « Annuler » : elle n'a pas pu être appliquée.",
+    ]
     assert resultats[0].statut == "Validée"  # eml recopié : voir le test d'idempotence
     assert (resultats[1].statut, resultats[1].report_jours) == ("Reportée", 5)
     assert statut_en_base(espace, 14).status == ReminderStatus.POSTPONED  # rien n'a été rejoué
@@ -193,3 +195,12 @@ def test_appliquer_deux_fois_est_idempotent(espace):
     assert len(list(espace.boite_envoi.glob("*.eml"))) == 1
     assert second[0].statut == "Validée" and second[0].eml == premier[0].eml
     assert avertissements == ["R-00013 : déjà traitée dans agent-relances, statut recopié"]
+
+
+def test_rattrapage_validee_malgre_un_autre_choix(espace):
+    resultats, avertissements = appliquer([decision("R-00009", "Reporter")], espace, JOUR)
+    phrase = "Déjà validée dans agent-relances avant votre décision « Reporter » : elle n'a pas pu être appliquée."
+    assert avertissements == [f"R-00009 : {phrase}"]
+    assert fiches_de_retour(resultats)[0].champs == {
+        "Decision__c": "Approuver", "Statut__c": "Validée", "Raison_Controle__c": phrase,
+    }

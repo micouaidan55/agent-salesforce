@@ -35,6 +35,7 @@ class ResultatDecision:
     raison: str | None
     eml: str | None
     report_jours: int | None = None  # valeur réellement appliquée, pour « Reportée »
+    decision: str | None = None  # imposée au retour (rattrapage d'une relance validée malgré un autre choix)
 
 
 def decisions_a_appliquer(etats: list[EtatRelance]) -> list[Decision]:
@@ -51,13 +52,29 @@ def decisions_a_appliquer(etats: list[EtatRelance]) -> list[Decision]:
     return decisions
 
 
-def _rattrapage(d: Decision, relance) -> ResultatDecision:
-    """La relance est déjà traitée dans agent-relances : on recopie son état, Salesforce reste cohérent."""
+ETATS_RATTRAPES = {
+    ReminderStatus.VALIDATED: ("validée", {"Approuver"}),
+    ReminderStatus.POSTPONED: ("reportée", {"Reporter"}),
+    ReminderStatus.CANCELLED: ("annulée", {"Annuler", "Approuver"}),  # Approuver + annulée : contrôle (facture payée)
+    ReminderStatus.HUMAN: ("passée à un humain", set()),
+}
+
+
+def _rattrapage(d: Decision, relance) -> tuple[ResultatDecision, str]:
+    """La relance est déjà traitée dans agent-relances : on recopie son état (la vérité), avec l'avertissement."""
     jours = None
     if relance.status == ReminderStatus.POSTPONED and relance.postponed_until and relance.decided_on:
         jours = (relance.postponed_until - relance.decided_on).days
     eml = relance.eml_path if relance.status == ReminderStatus.VALIDATED else None
-    return ResultatDecision(d.reference, STATUTS[relance.status], None, eml, jours)
+    mot, attendus = ETATS_RATTRAPES[relance.status]
+    raison = decision = None
+    message = f"{d.reference} : déjà traitée dans agent-relances, statut recopié"
+    if d.choix not in attendus:
+        raison = f"Déjà {mot} dans agent-relances avant votre décision « {d.choix} » : elle n'a pas pu être appliquée."
+        message = f"{d.reference} : {raison}"
+        if relance.status == ReminderStatus.VALIDATED:
+            decision = "Approuver"  # sinon la règle Validee_Seulement_Si_Approuvee refuse la mise à jour
+    return ResultatDecision(d.reference, STATUTS[relance.status], raison, eml, jours, decision), message
 
 
 def _appliquer_une(d: Decision, relance, source, store, chemins: Chemins, aujourd_hui: date,
@@ -102,8 +119,9 @@ def appliquer(decisions: list[Decision], chemins: Chemins, aujourd_hui: date) ->
                 if relance is None:
                     avertissements.append(f"{d.reference} : introuvable dans agent-relances, décision ignorée")
                 elif relance.status != ReminderStatus.TO_VALIDATE:
-                    avertissements.append(f"{d.reference} : déjà traitée dans agent-relances, statut recopié")
-                    resultats.append(_rattrapage(d, relance))
+                    rattrape, message = _rattrapage(d, relance)
+                    avertissements.append(message)
+                    resultats.append(rattrape)
                 else:
                     resultats.append(_appliquer_une(d, relance, source, store, chemins, aujourd_hui, avertissements))
             except Exception as exc:  # noqa: BLE001 — une décision en échec ne fait pas perdre les suivantes
@@ -122,6 +140,8 @@ def fiches_de_retour(resultats: list[ResultatDecision]) -> list[Fiche]:
         champs: dict[str, object] = {"Statut__c": r.statut, "Raison_Controle__c": coupe(r.raison, TEXTE_MOYEN)}
         if r.report_jours is not None:
             champs["Report_Jours__c"] = r.report_jours
+        if r.decision is not None:
+            champs = {"Decision__c": r.decision, **champs}
         if r.statut == BLOQUEE:
             champs = {"Decision__c": None, **champs}  # la relance revient à l'humain
         fiches.append(Fiche("Relance__c", r.reference, champs))
