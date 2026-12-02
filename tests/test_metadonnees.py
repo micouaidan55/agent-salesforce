@@ -321,3 +321,43 @@ def test_action_decider():
 def test_flowtest_bloquee():
     chemin = DEFAUT / "flowtests/Relance_Bloquee_Tache_Test.flowtest-meta.xml"
     assert valeur(ET.parse(chemin).getroot(), "flowApiName") == "Relance_Bloquee_Tache"
+
+
+def test_chronologie_client():
+    classes = DEFAUT / "classes"
+    for nom in ("ChronologieClient", "ChronologieClient_Test", "RelanceBloqueeTache_Test"):
+        assert (classes / f"{nom}.cls").exists()
+        assert (classes / f"{nom}.cls-meta.xml").exists()
+    source = (classes / "ChronologieClient.cls").read_text(encoding="utf-8")
+    assert "public with sharing class ChronologieClient" in source
+    assert "@AuraEnabled(cacheable=true)" in source
+    lwc = DEFAUT / "lwc/chronologieClient"
+    html = (lwc / "chronologieClient.html").read_text(encoding="utf-8")
+    assert "Chronologie du client" in html and "Aucun événement" in html
+    assert "ChronologieClient.pour" in (lwc / "chronologieClient.js").read_text(encoding="utf-8")
+    meta = ET.parse(lwc / "chronologieClient.js-meta.xml").getroot()
+    assert valeur(meta, "isExposed") == "true"
+    assert "lightning__RecordPage" in textes(meta)
+    assert "Account" in textes(meta)
+
+
+def test_page_lightning_du_compte():
+    racine = ET.parse(DEFAUT / "flexipages/Fiche_Client_Atelier.flexipage-meta.xml").getroot()
+    assert valeur(racine, "sobjectType") == "Account"
+    assert valeur(racine, "type") == "RecordPage"
+    assert "c:chronologieClient" in textes(racine)
+    assert "Standard.Tab.relatedLists" in textes(racine)
+    assert "Standard.Tab.detail" in textes(racine)
+
+
+def test_permset_donne_acces_a_la_chronologie():
+    racine = ET.parse(DEFAUT / "permissionsets/Pont_Agents.permissionset-meta.xml").getroot()
+    classes = [valeur(c, "apexClass") for c in racine.findall("m:classAccesses", NS)]
+    assert "ChronologieClient" in classes
+
+
+def test_page_du_compte_activee_par_defaut():
+    racine = ET.parse(OBJETS / "Account/Account.object-meta.xml").getroot()
+    actions = racine.findall("m:actionOverrides", NS)
+    assert [(valeur(a, "actionName"), valeur(a, "type"), valeur(a, "content")) for a in actions] == [
+        ("View", "Flexipage", "Fiche_Client_Atelier")]

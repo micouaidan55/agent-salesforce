@@ -3,6 +3,10 @@
     <label>Pont Agents</label>
     <description>Accès du pont agent-salesforce aux objets et champs créés pour les agents.</description>
     <hasActivationRequired>false</hasActivationRequired>
+    <classAccesses>
+        <apexClass>ChronologieClient</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
     <fieldPermissions>
         <editable>true</editable>
         <field>Account.Id_Agent__c</field>
