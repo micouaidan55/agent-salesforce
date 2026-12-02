@@ -200,3 +200,57 @@ def test_rapport_des_impayes():
     rapport = ET.parse(dossier / "Impayes_Par_Client.report-meta.xml").getroot()
     assert valeur(rapport, "format") == "Summary"
     assert "Montant_TTC__c" in ET.tostring(rapport, encoding="unicode")
+
+
+def flux(nom):
+    chemin = DEFAUT / "flows" / f"{nom}.flow-meta.xml"
+    assert chemin.exists(), f"flow absent : {chemin}"
+    return ET.parse(chemin).getroot()
+
+
+def textes(racine):
+    return [e.text for e in racine.iter() if e.text and e.text.strip()]
+
+
+def test_flow_decider():
+    racine = flux("Decider_Relance")
+    assert valeur(racine, "processType") == "Flow"
+    assert valeur(racine, "status") == "Active"
+    assert valeur(racine, "apiVersion") == "62.0"
+    entree = [v for v in racine.findall("m:variables", NS)
+              if valeur(v, "name") == "recordId"]
+    assert entree and valeur(entree[0], "isInput") == "true"
+    tous = textes(racine)
+    for choix in ("Approuver", "Reporter", "Annuler"):
+        assert choix in tous
+    assert "Décision enregistrée" in tous
+    assert "Raison_Annulation__c" in tous and "Report_Jours__c" in tous
+    assert "Raison_Controle__c" in tous
+
+
+def test_flow_bloquee():
+    racine = flux("Relance_Bloquee_Tache")
+    assert valeur(racine, "processType") == "AutoLaunchedFlow"
+    assert valeur(racine, "status") == "Active"
+    debut = racine.find("m:start", NS)
+    assert valeur(debut, "object") == "Relance__c"
+    assert valeur(debut, "recordTriggerType") == "Update"
+    assert "Bloquée par le contrôle" in textes(debut)
+    creations = racine.findall("m:recordCreates", NS)
+    assert [valeur(c, "object") for c in creations] == ["Task"]
+    assert "Not Started" in textes(creations[0])
+
+
+def test_action_decider():
+    chemin = DEFAUT / "quickActions/Relance__c.Decider.quickAction-meta.xml"
+    assert chemin.exists()
+    racine = ET.parse(chemin).getroot()
+    assert valeur(racine, "type") == "Flow"
+    assert valeur(racine, "flowDefinition") == "Decider_Relance"
+    mise_en_page = (DEFAUT / "layouts/Relance__c-Presentation Relance.layout-meta.xml").read_text()
+    assert "Relance__c.Decider" in mise_en_page
+
+
+def test_flowtest_bloquee():
+    chemin = DEFAUT / "flowtests/Relance_Bloquee_Tache_Test.flowtest-meta.xml"
+    assert valeur(ET.parse(chemin).getroot(), "flowApiName") == "Relance_Bloquee_Tache"
