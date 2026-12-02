@@ -4,7 +4,7 @@
 
 Projet de portfolio de Michael Aidan, pour la PME fictive **Atelier Lumière SAS** (luminaires, Lyon). Rien n'est jamais envoyé, payé ni transmis à un vrai client : les agents proposent, un humain valide.
 
-> Étape A sur trois. Les étapes B (décisions humaines prises dans Salesforce : Flow d'approbation, Apex, page Lightning) et C (hébergement et Agentforce) sont à venir.
+> Étapes A et B sur trois. A : les agents écrivent dans Salesforce. B : un humain décide dans Salesforce (Flow d'approbation, Apex, page Lightning) et le code applique sa décision. L'étape C (hébergement et Agentforce) est à venir.
 
 ## Ce qu'on voit dans Salesforce
 
@@ -64,6 +64,40 @@ Fiches par objet, identiques après les deux passages : 11 comptes, 10 contacts,
 - Les appels Salesforce sont comptés par le pont lui-même : chaque requête SOQL et chaque écriture (une par fiche ; une tâche, qui n'a pas d'identifiant externe, demande en plus des recherches).
 - Le champ formule `Statut_Paiement__c` compare l'échéance à la vraie date du jour de Salesforce, pas à la date de la démo : une facture « à payer » le 15/10/2026 s'affiche « en retard » plus tard.
 
+## Étape B : décider dans Salesforce
+
+Deux mots de vocabulaire. Un **Flow** est un déroulé d'écrans et d'actions que l'on construit dans Salesforce sans écrire de code. **Apex** est le langage de programmation de Salesforce, utilisé ici pour la chronologie du client.
+
+Le circuit :
+
+1. L'agent prépare la relance, le pont l'écrit dans Salesforce avec le statut « À valider ».
+2. Un humain ouvre la relance, lance l'action « Décider » (un Flow à écran) et choisit **Approuver**, **Reporter** ou **Annuler** (raison obligatoire). Il peut corriger le texte.
+3. `appliquer-decisions` lit ces décisions et les rejoue dans agent-relances.
+
+**Le code a le dernier mot.** Une relance approuvée n'est « Validée » qu'après le contrôle d'agent-relances (montants, facture déjà payée, etc.). Si le contrôle refuse, la relance passe en « Bloquée par le contrôle », la raison s'écrit en clair, la décision est vidée et un Flow crée la tâche « Relance bloquée par le contrôle : R-… ». Rien n'est jamais envoyé : une relance validée produit seulement un fichier `.eml` dans la boîte d'envoi de l'espace de démo. Les règles de validation Salesforce empêchent aussi d'annuler sans raison ou de valider sans approbation.
+
+![Écran « Votre décision » du Flow](docs/captures/decider.png)
+
+![Relance bloquée par le contrôle, avec sa raison et sa tâche](docs/captures/relance-bloquee.png)
+
+La fiche d'un client affiche une chronologie (composant Lightning, Apex) qui mélange ses emails, factures, relances et réponses. Un rapport « Impayés par client » donne le total dû : 11 factures, 21 685,90 € TTC.
+
+![Fiche Hôtel des Canuts avec la chronologie](docs/captures/chronologie.png)
+
+![Rapport Impayés par client](docs/captures/rapport-impayes.png)
+
+La page Lightning du compte remplace la page standard de tous les comptes de l'organisation de démo. Pour revenir en arrière : retirer l'`actionOverride` View d'Account dans les métadonnées, ou, dans Setup, passer par Lightning App Builder.
+
+Chiffres mesurés sur la vraie organisation :
+
+| | |
+|---|---|
+| Tests Python | 205 (sans réseau ni clé) |
+| Tests sur la vraie organisation | 3, tous passés |
+| Tests Apex | 9 sur 9 ; couverture de l'organisation 94 %, `ChronologieClient` 95 % |
+| `appliquer-decisions` (2 décisions) | 3 appels Salesforce, 0 $ de Claude : une relance « Validée » avec son eml, une « Bloquée par le contrôle » (montant faux dans le texte) |
+| Resynchronisation ensuite | 0 fiche créée, 68 mises à jour, 0 erreur, 1 décision réappliquée, 79 appels, 155,6 s, 0,154 $ ; les statuts ne bougent pas, toujours 15 relances |
+
 ## Installer
 
 1. **Créer une organisation** Developer Edition gratuite (la variante Agentforce convient) sur [developer.salesforce.com](https://developer.salesforce.com/signup). Choisir la langue française et la devise **euro (EUR)** : les montants sont envoyés en euros.
@@ -95,14 +129,15 @@ Fiches par objet, identiques après les deux passages : 11 comptes, 10 contacts,
 ```bash
 uv run agent-salesforce synchroniser          # remet l'espace de démo à zéro, rejoue la matinée, écrit dans Salesforce
 uv run agent-salesforce nettoyer-salesforce   # liste ce qui serait supprimé ; ajouter --oui pour confirmer
+uv run agent-salesforce appliquer-decisions   # applique les décisions prises dans Salesforce, sans appel à Claude
 uv run agent-salesforce reinitialiser         # remet l'espace de démo local à zéro, sans toucher à Salesforce
 ```
 
 ## Tests
 
 ```bash
-uv run pytest -q                  # 151 tests, sans clé d'API ni organisation Salesforce
-uv run pytest -m salesforce -q    # test d'intégration sur la vraie organisation (la nettoie avant et après)
+uv run pytest -q                  # 205 tests, sans clé d'API ni organisation Salesforce
+uv run pytest -m salesforce -q    # 3 tests d'intégration sur la vraie organisation (elle est nettoyée avant et après)
 ```
 
 ## La suite
@@ -114,4 +149,4 @@ Ce pont prolonge une suite d'agents pour la même PME :
 - [agent-relances](https://github.com/micouaidan55/agent-relances) : relances d'impayés, avec montants vérifiés par le code ;
 - [serveur-mcp-pme](https://github.com/micouaidan55/serveur-mcp-pme) : la suite exposée à Claude Desktop par un serveur MCP.
 
-Étapes B et C à venir.
+Étape C à venir.

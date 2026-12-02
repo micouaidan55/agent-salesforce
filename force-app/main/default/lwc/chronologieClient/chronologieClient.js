@@ -5,7 +5,7 @@ import pour from '@salesforce/apex/ChronologieClient.pour';
 const ICONES = {
     Email: 'standard:email',
     Facture: 'standard:contract',
-    Relance: 'standard:reminder',
+    Relance: 'standard:approval',
     Réponse: 'standard:reply_text'
 };
 
