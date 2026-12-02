@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from agent_salesforce import espace
 from agent_salesforce.config import DEPOT, Config
 from agent_salesforce.crm import ORDRE_SUPPRESSION, ErreurCrm, SalesforceCrm
-from agent_salesforce.espace import EspaceRefuse
+from agent_salesforce.espace import PRET, EspaceRefuse
 from agent_salesforce.synchro import appliquer_decisions, synchroniser
 
 
@@ -43,6 +43,8 @@ def _executer(args: argparse.Namespace, config: Config) -> int:
         print(rapport.texte())
         return 1 if rapport.erreurs else 0
     if args.commande == "appliquer-decisions":
+        if not (config.espace / PRET).exists():
+            raise EspaceRefuse("Lancez d'abord synchroniser.")
         rapport = appliquer_decisions(config, SalesforceCrm.depuis_cli(config.alias_org))
         print(rapport.texte())
         return 1 if rapport.erreurs else 0

@@ -36,6 +36,7 @@ class ResultatDecision:
     eml: str | None
     report_jours: int | None = None  # valeur réellement appliquée, pour « Reportée »
     decision: str | None = None  # imposée au retour (rattrapage d'une relance validée malgré un autre choix)
+    rattrape: bool = False  # la relance était déjà traitée : la décision n'a pas été appliquée
 
 
 def decisions_a_appliquer(etats: list[EtatRelance]) -> list[Decision]:
@@ -95,7 +96,7 @@ def _rattrapage(d: Decision, relance) -> tuple[ResultatDecision, str]:
         message = f"{d.reference} : {raison}"
         if relance.status == ReminderStatus.VALIDATED:
             decision = "Approuver"  # sinon la règle Validee_Seulement_Si_Approuvee refuse la mise à jour
-    return ResultatDecision(d.reference, STATUTS[relance.status], raison, eml, jours, decision), message
+    return ResultatDecision(d.reference, STATUTS[relance.status], raison, eml, jours, decision, True), message
 
 
 def _appliquer_une(d: Decision, relance, source, store, chemins: Chemins, aujourd_hui: date,

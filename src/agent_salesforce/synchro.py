@@ -74,12 +74,22 @@ CHAMPS_DE_L_HUMAIN = ("Objet__c", "Texte__c", "Statut__c", "Raison_Controle__c")
 
 
 def _fiche_relance_respectueuse(relance: StoredReminder, connues: frozenset[str]) -> Fiche:
-    """Une relance encore « à valider » qui existe déjà dans Salesforce n'écrase ni son texte, ni son statut."""
+    """Une relance déjà dans Salesforce n'y reçoit plus jamais son texte ; encore « à valider », ni statut ni raison."""
     fiche = fiche_relance(relance)
-    if fiche.id_externe in connues and relance.status == ReminderStatus.TO_VALIDATE:
-        return Fiche(fiche.objet, fiche.id_externe,
-                     {k: v for k, v in fiche.champs.items() if k not in CHAMPS_DE_L_HUMAIN})
-    return fiche
+    if fiche.id_externe not in connues:
+        return fiche
+    retires = {"Objet__c", "Texte__c"}
+    if relance.status == ReminderStatus.TO_VALIDATE:
+        retires |= {"Statut__c", "Raison_Controle__c"}
+    return Fiche(fiche.objet, fiche.id_externe, {k: v for k, v in fiche.champs.items() if k not in retires})
+
+
+def _fusionner(fiches: list[Fiche], retours: list[Fiche]) -> list[Fiche]:
+    """Une seule fiche par relance : le retour d'une décision l'emporte sur la fiche de la matinée."""
+    par_id = {f.id_externe: f for f in retours}
+    fusion = [Fiche(f.objet, f.id_externe, {**f.champs, **par_id.pop(f.id_externe).champs})
+              if f.objet == "Relance__c" and f.id_externe in par_id else f for f in fiches]
+    return [*fusion, *par_id.values()]
 
 
 def fiches_de_la_matinee(m: Matinee, aujourd_hui: date) -> list[Fiche]:
@@ -201,6 +211,7 @@ def synchroniser(config: Config, crm: Crm, api) -> Rapport:
     par_reference = {e.id_externe: e for e in etats}
     decisions = decisions_a_reappliquer(etats)
     retours: list[Fiche] = []
+    resultats: list[ResultatDecision] = []
     avertissements: list[str] = []
     if decisions:
         resultats, avertissements = appliquer(decisions, chemins, aujourd_hui)
@@ -208,8 +219,8 @@ def synchroniser(config: Config, crm: Crm, api) -> Rapport:
             resultats, par_reference, {d.reference for d in decisions_a_appliquer(etats)})
         relances = sources.lire_relances(chemins)
     matinee = Matinee(clients, factures, emails, relances, manquants, reponses, cout, frozenset(par_reference))
-    rapport = envoyer([*fiches_de_la_matinee(matinee, aujourd_hui), *retours], crm)
-    rapport.decisions_reappliquees = len(decisions)
+    rapport = envoyer(_fusionner(fiches_de_la_matinee(matinee, aujourd_hui), retours), crm)
+    rapport.decisions_reappliquees = sum(1 for r in resultats if not r.rattrape)
     rapport.avertissements = avertissements
     rapport.appels = crm.appels
     rapport.secondes = time.perf_counter() - debut

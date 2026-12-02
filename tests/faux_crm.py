@@ -11,6 +11,7 @@ class FauxCrm:
         self.fiches: dict[tuple[str, str], dict] = {}
         self.refuser = set(refuser or ())
         self.appels = 0
+        self.envoyes: list[Fiche] = []
 
     def _existe(self, objet: str, id_externe: str) -> bool:
         return (objet, id_externe) in self.fiches
@@ -38,9 +39,24 @@ class FauxCrm:
             return ResultatEnvoi(fiche.id_externe, ok=False, erreur=manquante)
         cle = (fiche.objet, fiche.id_externe)
         cree = cle not in self.fiches
+        refus = self._regles_relance(cle, fiche) if fiche.objet == "Relance__c" else None
+        if refus:
+            return ResultatEnvoi(fiche.id_externe, ok=False, erreur=refus)
+        self.envoyes.append(fiche)
         # Comme un upsert Salesforce : les champs envoyés sont fusionnés, une valeur None vide le champ.
         self.fiches.setdefault(cle, {}).update(fiche.champs)
         return ResultatEnvoi(fiche.id_externe, ok=True, cree=cree)
+
+    def _regles_relance(self, cle, fiche: Fiche) -> str | None:
+        """Les deux règles de validation de Relance__c, sur les valeurs fusionnées comme dans Salesforce."""
+        avant = self.fiches.get(cle)
+        apres = {**(avant or {}), **fiche.champs}
+        if avant is not None and apres.get("Statut__c") == "Validée" and avant.get("Statut__c") != "Validée" \
+                and apres.get("Decision__c") != "Approuver":
+            return "FIELD_CUSTOM_VALIDATION_EXCEPTION : Validee_Seulement_Si_Approuvee"
+        if apres.get("Decision__c") == "Annuler" and not apres.get("Raison_Annulation__c"):
+            return "FIELD_CUSTOM_VALIDATION_EXCEPTION : Annulation_Exige_Raison"
+        return None
 
     def relances_du_pont(self) -> list[EtatRelance]:
         self.appels += 1

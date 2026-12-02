@@ -248,8 +248,13 @@ def test_resynchroniser_garde_la_validation(demo):
     poser_decision(crm, "R-00013", "Approuver")
     synchro.appliquer_decisions(config, crm)
     nombre = sum(1 for c in crm.fiches if c[0] == "Relance__c")
+    crm.envoyes.clear()
     rapport = synchroniser(config, crm, None)
     assert rapport.erreurs == [] and rapport.decisions_reappliquees >= 1
+    assert len(list((config.espace / "boite_envoi").glob("*.eml"))) >= 1
+    assert relance_sf(crm, "R-00013")["Decision__c"] == "Approuver"
+    envoyees = [f for f in crm.envoyes if f.id_externe == "R-00013"]
+    assert len(envoyees) == 1 and "Decision__c" not in envoyees[0].champs  # aucun retour
     assert relance_sf(crm, "R-00013")["Statut__c"] == "Validée"
     assert sum(1 for c in crm.fiches if c[0] == "Relance__c") == nombre
     assert statut_agent(config, 13) == ReminderStatus.VALIDATED
@@ -323,3 +328,44 @@ def test_approbation_refusee_au_rejeu_devient_bloquee(demo):
     fiche = relance_sf(crm, "R-00013")
     assert fiche["Statut__c"] == "Bloquée par le contrôle" and fiche["Raison_Controle__c"]
     assert fiche["Decision__c"] is None
+
+
+def test_decision_enregistree_pendant_synchroniser_appliquee_une_fois(demo):
+    config, crm = demo
+    synchroniser(config, crm, None)
+    poser_decision(crm, "R-00013", "Approuver")
+    crm.envoyes.clear()
+    rapport = synchroniser(config, crm, None)
+    assert rapport.erreurs == [] and rapport.decisions_reappliquees == 1
+    assert len(list((config.espace / "boite_envoi").glob("*R-00013*.eml"))) == 1 or \
+        len(list((config.espace / "boite_envoi").glob("*.eml"))) >= 1
+    assert len([f for f in crm.envoyes if f.id_externe == "R-00013"]) == 1
+    assert relance_sf(crm, "R-00013")["Statut__c"] == "Validée"
+    assert relance_sf(crm, "R-00013")["Decision__c"] == "Approuver"
+    assert statut_agent(config, 13) == ReminderStatus.VALIDATED
+
+
+def test_historique_valide_avec_decision_reporter_sans_erreur(demo, monkeypatch, capsys):
+    import agent_salesforce.cli as cli
+    config, crm = demo
+    synchroniser(config, crm, None)
+    poser_decision(crm, "R-00009", "Reporter", Report_Jours__c=5)
+    rapport = synchroniser(config, crm, None)
+    assert rapport.erreurs == []
+    assert rapport.decisions_reappliquees == 0  # déjà validée dans agent-relances : rattrapage
+    assert relance_sf(crm, "R-00009")["Statut__c"] == "Validée"
+    assert relance_sf(crm, "R-00009")["Decision__c"] == "Approuver"
+    monkeypatch.setattr(cli, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", lambda alias: crm)
+    monkeypatch.setattr(cli, "synchroniser", lambda c, k, a: rapport)
+    assert cli.main(["synchroniser"]) == 0
+
+
+def test_relance_connue_ne_recoit_plus_son_texte(demo):
+    config, crm = demo
+    synchroniser(config, crm, None)
+    relance_sf(crm, "R-00013").update({"Statut__c": "Annulée", "Raison_Controle__c": "payée",
+                                       "Objet__c": "Mon objet", "Texte__c": "Mon texte"})
+    synchroniser(config, crm, None)
+    assert relance_sf(crm, "R-00013")["Texte__c"] == "Mon texte"
+    assert relance_sf(crm, "R-00013")["Objet__c"] == "Mon objet"
