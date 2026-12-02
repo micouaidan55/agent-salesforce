@@ -1,0 +1,116 @@
+# agent-salesforce
+
+**Trois agents IA trient les emails, vérifient les factures et préparent les relances d'impayés. Ce pont écrit leur travail dans Salesforce, là où l'équipe commerciale et le service client travaillent vraiment.**
+
+Projet de portfolio de Michael Aidan, pour la PME fictive **Atelier Lumière SAS** (luminaires, Lyon). Rien n'est jamais envoyé, payé ni transmis à un vrai client : les agents proposent, un humain valide.
+
+> Étape A sur trois. Les étapes B (décisions humaines prises dans Salesforce : Flow d'approbation, Apex, page Lightning) et C (hébergement et Agentforce) sont à venir.
+
+## Ce qu'on voit dans Salesforce
+
+La fiche du client Hôtel des Canuts réunit ses factures, sa relance à valider et sa demande client, sur une seule page.
+
+![Fiche du compte Hôtel des Canuts](docs/captures/compte-hotel-des-canuts.png)
+
+Un prospect inconnu devient un Lead, un devis d'un client connu une Opportunity.
+
+![Liste des Leads](docs/captures/leads.png)
+
+Un email confirmé comme fraude ne crée ni demande ni prospect : seulement une tâche d'alerte pour un humain.
+
+![Tâche « Email bloqué »](docs/captures/tache-email-bloque.png)
+
+## Ce que fait l'étape A
+
+Le pont rejoue la matinée de l'entreprise (boîte mail, factures, relances) et envoie les résultats dans Salesforce par l'API REST.
+
+| Ce que produisent les agents | Ce qui apparaît dans Salesforce |
+|---|---|
+| Un client connu (agent-relances) | Un compte (Account) et son contact |
+| Une réclamation, un rendez-vous, une demande d'information | Une demande client (Case) rattachée au compte, avec le brouillon de réponse et la case « à vérifier » |
+| Une demande de devis d'un client connu | Une opportunité (Opportunity) sur son compte |
+| Une demande de devis d'un inconnu | Un prospect (Lead) |
+| Une facture émise (agent-factures) | Une facture (`Facture__c`, objet sur mesure) sur le compte du client, avec un statut de paiement calculé par formule |
+| Une relance préparée (agent-relances) | Une relance à valider (`Relance__c`) : palier, ton, montant, texte, problèmes détectés |
+| Une réponse du client à une relance | Une tâche (Task) sur la relance |
+| Un client sans fiche | Une tâche « Compléter la fiche client » |
+| Un email confirmé comme fraude | Une tâche « Email bloqué », rien d'autre |
+
+Choix de conception qui comptent :
+
+- **Aucun doublon.** Chaque fiche porte l'identifiant de l'agent d'origine dans un champ externe `Id_Agent__c`. Renvoyer la matinée met les fiches à jour au lieu de les recréer (upsert par l'API composite, vérifié en vraie organisation).
+- **Les agents restent la source de vérité** sur les montants. `Facture__c` est une copie en lecture seule.
+- **Le contenu des emails est une donnée, jamais une consigne.** Un email suspect donne une demande marquée « à vérifier », sans réponse proposée.
+- **Les métadonnées sont dans Git** (`force-app/`) : objets, champs, mises en page, onglets et ensemble d'autorisations `Pont_Agents` se déploient avec Salesforce CLI.
+- **Les écritures contournent volontairement les règles de doublon** de Salesforce (en-tête `Sforce-Duplicate-Rule-Header`), pour que des fiches de démo proches ne bloquent pas le pont.
+
+## Chiffres mesurés
+
+Mesurés sur une vraie organisation Developer Edition (Agentforce), avec le jeu de démo figé (`demo/instantane/`), date de la démo fixée au 15/10/2026.
+
+| | 1er passage (organisation vide) | 2e passage (sans nettoyage) |
+|---|---|---|
+| Fiches créées | 68 | 0 |
+| Fiches mises à jour | 0 | 68 |
+| Erreurs | 0 | 0 |
+| Appels à l'API Salesforce | 78 | 78 |
+| Durée | 181,6 s | 158,9 s |
+| Coût Claude (agents) | 0,156 $ | 0,153 $ |
+
+Fiches par objet, identiques après les deux passages : 11 comptes, 10 contacts, 5 demandes (Case), 1 prospect (Lead), 2 opportunités, 19 factures, 15 relances, 5 tâches.
+
+- Le temps est presque entièrement celui des appels à Claude (tri des 18 emails de la boîte, préparation des relances, lecture des réponses) ; l'écriture dans Salesforce ne pèse qu'une petite partie. Je n'ai pas mesuré les deux parts séparément.
+- Les appels Salesforce sont comptés par le pont lui-même : chaque requête SOQL et chaque écriture (une par fiche, deux ou trois pour une tâche, qui n'a pas d'identifiant externe).
+- Le champ formule `Statut_Paiement__c` compare l'échéance à la vraie date du jour de Salesforce, pas à la date de la démo : une facture « à payer » le 15/10/2026 s'affiche « en retard » plus tard.
+
+## Installer
+
+1. **Créer une organisation** Developer Edition gratuite (la variante Agentforce convient) sur [developer.salesforce.com](https://developer.salesforce.com/signup). Choisir la langue française et la devise **euro (EUR)** : les montants sont envoyés en euros.
+2. **Installer Salesforce CLI et se connecter :**
+
+   ```bash
+   npm install --global @salesforce/cli
+   sf org login web --alias atelier-lumiere
+   ```
+
+3. **Déployer les métadonnées, puis s'attribuer l'ensemble d'autorisations** (sans lui, les champs sont invisibles et les envois échouent) :
+
+   ```bash
+   sf project deploy start --target-org atelier-lumiere
+   sf org assign permset --name Pont_Agents --target-org atelier-lumiere
+   ```
+
+4. **Installer le pont** (Python 3.12 et [uv](https://docs.astral.sh/uv/)) :
+
+   ```bash
+   uv sync
+   cp .env.example .env   # puis renseigner ANTHROPIC_API_KEY
+   ```
+
+   Le fichier `.env` contient la clé Anthropic, l'alias de l'organisation (`SF_ALIAS`) et la date de la démo (`SF_DATE`). Aucun jeton Salesforce n'y figure : le pont le demande à Salesforce CLI à chaque lancement.
+
+## Utiliser
+
+```bash
+uv run agent-salesforce synchroniser          # remet l'espace de démo à zéro, rejoue la matinée, écrit dans Salesforce
+uv run agent-salesforce nettoyer-salesforce   # liste ce qui serait supprimé ; ajouter --oui pour confirmer
+uv run agent-salesforce reinitialiser         # remet l'espace de démo local à zéro, sans toucher à Salesforce
+```
+
+## Tests
+
+```bash
+uv run pytest -q                  # 151 tests, sans clé d'API ni organisation Salesforce
+uv run pytest -m salesforce -q    # test d'intégration sur la vraie organisation (la nettoie avant et après)
+```
+
+## La suite
+
+Ce pont prolonge une suite d'agents pour la même PME :
+
+- [agent-emails](https://github.com/micouaidan55/agent-emails) : tri de la boîte mail, brouillons de réponse, détection de fraude ;
+- [agent-factures](https://github.com/micouaidan55/agent-factures) : extraction et contrôle des factures ;
+- [agent-relances](https://github.com/micouaidan55/agent-relances) : relances d'impayés, avec montants vérifiés par le code ;
+- [serveur-mcp-pme](https://github.com/micouaidan55/serveur-mcp-pme) : la suite exposée à Claude Desktop par un serveur MCP.
+
+Étapes B et C à venir.
