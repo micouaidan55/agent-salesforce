@@ -165,6 +165,7 @@ def test_regles_de_validation():
     assert valeur(validee, "active") == "true"
     formule = valeur(validee, "errorConditionFormula")
     assert "Validée" in formule and "Approuver" in formule
+    assert "ISCHANGED" in formule and "ISNEW" in formule
     annulation = regle("Raison_Si_Annulation")
     assert valeur(annulation, "active") == "true"
     formule = valeur(annulation, "errorConditionFormula")
@@ -177,6 +178,12 @@ def test_listes():
     for chemin in (facture, relance):
         assert chemin.exists(), f"liste absente : {chemin}"
         assert ET.parse(chemin).getroot().tag.endswith("ListView")
+    f = ET.parse(facture).getroot().find("m:filters", NS)
+    assert valeur(f, "field") == "Statut_Paiement__c"
+    assert valeur(f, "operation") == "notEqual" and valeur(f, "value") == "Payée"
+    r = ET.parse(relance).getroot().find("m:filters", NS)
+    assert valeur(r, "field") == "Statut__c"
+    assert "À valider" in valeur(r, "value") and "Bloquée par le contrôle" in valeur(r, "value")
 
 
 def test_permset_couvre_les_champs_de_decision():

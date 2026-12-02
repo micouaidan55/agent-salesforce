@@ -3,7 +3,7 @@
     <fullName>Validee_Seulement_Si_Approuvee</fullName>
     <active>true</active>
     <description>Une relance ne devient Validée qu'après une décision Approuver.</description>
-    <errorConditionFormula>ISPICKVAL(Statut__c, "Validée") &amp;&amp; !ISPICKVAL(Decision__c, "Approuver")</errorConditionFormula>
+    <errorConditionFormula>AND(NOT(ISNEW()), ISCHANGED(Statut__c), ISPICKVAL(Statut__c, "Validée"), NOT(ISPICKVAL(Decision__c, "Approuver")))</errorConditionFormula>
     <errorDisplayField>Statut__c</errorDisplayField>
     <errorMessage>Une relance ne passe à Validée qu'après une décision Approuver.</errorMessage>
 </ValidationRule>
