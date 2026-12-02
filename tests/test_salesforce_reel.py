@@ -62,3 +62,71 @@ def test_matinee_minimale_de_bout_en_bout(crm):
     assert rapport2.erreurs == []
     assert sum(rapport2.crees.values()) == 0
     assert compter(crm) == premier
+
+
+# -- étape B : décisions prises dans Salesforce, en vrai ---------------------------------------
+
+@pytest.fixture
+def demo_reelle(tmp_path, monkeypatch, crm):
+    """Espace de démo temporaire (textes de secours, sans Claude) synchronisé vers la vraie organisation."""
+    import agent_salesforce.synchro as synchro
+    from agent_salesforce.config import DATE_DEMO, Config
+
+    config = Config(espace=tmp_path / "espace", date=DATE_DEMO, alias_org="atelier-lumiere",
+                    instantane=Config.depuis_env().instantane)
+    monkeypatch.setattr(synchro.sources, "trier_boite", lambda c, d, api: ([], 0.0))
+    rapport = synchro.synchroniser(config, crm, None)
+    assert rapport.erreurs == []
+    return config, crm
+
+
+def relance_reelle(crm, ref):
+    return crm.sf.query(
+        "SELECT Id, Statut__c, Decision__c, Raison_Controle__c, Raison_Annulation__c, Objet__c, Texte__c "
+        f"FROM Relance__c WHERE Id_Agent__c = '{ref}'")["records"][0]
+
+
+def decider(crm, ref, choix, **champs):
+    crm.sf.Relance__c.update(relance_reelle(crm, ref)["Id"],
+                             {"Decision__c": choix, "Statut__c": "Décision enregistrée", **champs})
+
+
+def test_decision_approuver_en_vrai(demo_reelle):
+    import agent_salesforce.synchro as synchro
+
+    config, crm = demo_reelle
+    assert relance_reelle(crm, "R-00013")["Statut__c"] == "À valider"
+    decider(crm, "R-00013", "Approuver")
+    rapport = synchro.appliquer_decisions(config, crm)
+    assert rapport.erreurs == []
+    r = relance_reelle(crm, "R-00013")
+    assert r["Statut__c"] == "Validée" and r["Decision__c"] == "Approuver"
+    assert len(list((config.espace / "boite_envoi").glob("*.eml"))) == 1
+    avant = {x["Id_Agent__c"]: x["Statut__c"] for x in crm.sf.query(
+        "SELECT Id_Agent__c, Statut__c FROM Relance__c WHERE Id_Agent__c != null")["records"]}
+    rapport2 = synchro.appliquer_decisions(config, crm)
+    assert rapport2.erreurs == [] and rapport2.resultats == []
+    apres = {x["Id_Agent__c"]: x["Statut__c"] for x in crm.sf.query(
+        "SELECT Id_Agent__c, Statut__c FROM Relance__c WHERE Id_Agent__c != null")["records"]}
+    assert apres == avant
+    assert len(list((config.espace / "boite_envoi").glob("*.eml"))) == 1
+
+
+def test_decision_annuler_et_bloquee_en_vrai(demo_reelle):
+    import agent_salesforce.synchro as synchro
+
+    config, crm = demo_reelle
+    decider(crm, "R-00014", "Annuler", Raison_Annulation__c="Client en litige, on arrête")
+    faux = relance_reelle(crm, "R-00013")["Texte__c"].replace("2 450,00", "1 000,00").replace("2450,00", "1000,00")
+    assert "1 000,00" in faux or "1000,00" in faux
+    decider(crm, "R-00013", "Approuver", Texte__c=faux)
+    rapport = synchro.appliquer_decisions(config, crm)
+    assert rapport.erreurs == []
+    annulee = relance_reelle(crm, "R-00014")
+    assert annulee["Statut__c"] == "Annulée" and annulee["Raison_Annulation__c"] == "Client en litige, on arrête"
+    bloquee = relance_reelle(crm, "R-00013")
+    assert bloquee["Statut__c"] == "Bloquée par le contrôle"
+    assert bloquee["Decision__c"] is None and bloquee["Raison_Controle__c"]
+    assert not list((config.espace / "boite_envoi").glob("*.eml"))
+    taches = crm.sf.query("SELECT Subject FROM Task WHERE Subject LIKE 'Relance bloquée par le contrôle : R-%'")
+    assert [t["Subject"] for t in taches["records"]] == ["Relance bloquée par le contrôle : R-00013"]
