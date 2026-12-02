@@ -1,30 +1,30 @@
 <template>
     <lightning-card title="Chronologie du client" icon-name="standard:timeline">
-        <div class="slds-var-p-horizontal_medium">
+        <div class="slds-var-p-horizontal_medium slds-is-relative">
+            <template if:true={chargement}>
+                <lightning-spinner alternative-text="Chargement de la chronologie" size="small"></lightning-spinner>
+            </template>
             <template if:true={erreur}>
                 <p class="slds-text-color_error">La chronologie n'a pas pu être chargée.</p>
             </template>
             <template if:true={vide}>
                 <p>Aucun événement</p>
             </template>
-            <ul class="slds-timeline">
+            <ul class="slds-timeline" aria-label="Chronologie du client">
                 <template for:each={lignes} for:item="ligne">
                     <li key={ligne.cle}>
-                        <div class="slds-timeline__item_expandable">
-                            <span class="slds-assistive-text">{ligne.genre}</span>
-                            <div class="slds-media">
-                                <div class="slds-media__figure">
-                                    <lightning-icon icon-name={ligne.icone} size="small" alternative-text={ligne.genre}></lightning-icon>
-                                </div>
-                                <div class="slds-media__body">
-                                    <h3 class="slds-truncate">
-                                        <a href={ligne.lien}>{ligne.titre}</a>
-                                    </h3>
-                                    <p>{ligne.genre}<template if:true={ligne.detail}> : {ligne.detail}</template></p>
-                                    <p class="slds-text-color_weak">
-                                        <lightning-formatted-date-time value={ligne.quand} year="numeric" month="short" day="2-digit" hour="2-digit" minute="2-digit"></lightning-formatted-date-time>
-                                    </p>
-                                </div>
+                        <div class="slds-media">
+                            <div class="slds-media__figure">
+                                <lightning-icon icon-name={ligne.icone} size="small" alternative-text=""></lightning-icon>
+                            </div>
+                            <div class="slds-media__body">
+                                <h3 class="slds-truncate">
+                                    <a href="#" data-id={ligne.ficheId} onclick={ouvrir}>{ligne.titre}</a>
+                                </h3>
+                                <p>{ligne.genre}<template if:true={ligne.detail}> : {ligne.detail}</template></p>
+                                <p class="slds-text-color_weak">
+                                    <lightning-formatted-date-time value={ligne.quand} year="numeric" month="short" day="2-digit" hour="2-digit" minute="2-digit"></lightning-formatted-date-time>
+                                </p>
                             </div>
                         </div>
                     </li>

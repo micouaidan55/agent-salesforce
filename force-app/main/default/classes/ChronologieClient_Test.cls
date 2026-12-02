@@ -76,4 +76,47 @@ private class ChronologieClient_Test {
         insert cases;
         System.assertEquals(200, ChronologieClient.pour(a.Id).size());
     }
+
+    @IsTest
+    static void utilisateurRestreintVoitLaChronologieSansLesFactures() {
+        Profile profil = [SELECT Id FROM Profile WHERE Name IN ('Standard User', 'Utilisateur standard') LIMIT 1];
+        Account a = compte('Client restreint');
+        insert new Facture__c(Compte__c = a.Id, Name = 'F-TEST-R', Montant_HT__c = 100, TVA__c = 20,
+            Montant_TTC__c = 120, Date_Emission__c = Date.today(), Echeance__c = Date.today().addDays(10));
+        User u = new User(Alias = 'restr', Email = 'restreint@exemple.test', LastName = 'Restreint',
+            Username = 'restreint' + System.currentTimeMillis() + '@exemple.test', ProfileId = profil.Id,
+            TimeZoneSidKey = 'Europe/Paris', LocaleSidKey = 'fr_FR', EmailEncodingKey = 'UTF-8',
+            LanguageLocaleKey = 'fr');
+        // Droit de lire les dates de réception, mais aucun droit sur Facture__c.
+        System.runAs(new User(Id = UserInfo.getUserId())) {
+            insert u;
+            PermissionSet ps = new PermissionSet(Name = 'Test_Chronologie', Label = 'Test chronologie');
+            insert ps;
+            insert new List<FieldPermissions>{
+                new FieldPermissions(ParentId = ps.Id, SobjectType = 'Case', Field = 'Case.Date_Reception__c', PermissionsRead = true, PermissionsEdit = false),
+                new FieldPermissions(ParentId = ps.Id, SobjectType = 'Opportunity', Field = 'Opportunity.Date_Reception__c', PermissionsRead = true, PermissionsEdit = false)
+            };
+            insert new PermissionSetAssignment(AssigneeId = u.Id, PermissionSetId = ps.Id);
+        }
+        System.assertEquals(1, ChronologieClient.pour(a.Id).size(), 'L\'administrateur voit la facture');
+        System.runAs(u) {
+            Account b = compte('Client du restreint');
+            insert new Case(AccountId = b.Id, Subject = 'Visible');
+            List<ChronologieClient.Evenement> liste = ChronologieClient.pour(b.Id);
+            System.assertEquals(1, liste.size(), 'Les emails restent visibles');
+            System.assertEquals('Email', liste[0].genre);
+            System.assertEquals(0, ChronologieClient.pour(a.Id).size(), 'Sans droit, aucune facture et aucune erreur');
+        }
+    }
+
+    @IsTest
+    static void detailsSansNullNiMontantVide() {
+        Account a = compte('Client details');
+        insert new Case(AccountId = a.Id, Subject = 'Détail');
+        Relance__c r = new Relance__c(Compte__c = a.Id, Name = 'R-TEST-N');
+        insert r;
+        for (ChronologieClient.Evenement e : ChronologieClient.pour(a.Id)) {
+            System.assert(e.detail == null || !e.detail.contains('null'), e.detail);
+        }
+    }
 }

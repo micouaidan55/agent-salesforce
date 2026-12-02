@@ -1,4 +1,5 @@
 import { LightningElement, api, wire } from 'lwc';
+import { NavigationMixin } from 'lightning/navigation';
 import pour from '@salesforce/apex/ChronologieClient.pour';
 
 const ICONES = {
@@ -8,7 +9,7 @@ const ICONES = {
     Réponse: 'standard:reply_text'
 };
 
-export default class ChronologieClient extends LightningElement {
+export default class ChronologieClient extends NavigationMixin(LightningElement) {
     @api recordId;
 
     @wire(pour, { compteId: '$recordId' })
@@ -18,13 +19,17 @@ export default class ChronologieClient extends LightningElement {
         const donnees = this.evenements && this.evenements.data;
         return (donnees || []).map((e, i) => ({
             cle: e.ficheId + '-' + i,
+            ficheId: e.ficheId,
             quand: e.quand,
             genre: e.genre,
             titre: e.titre,
             detail: e.detail,
-            lien: '/' + e.ficheId,
             icone: ICONES[e.genre] || 'standard:record'
         }));
+    }
+
+    get chargement() {
+        return this.evenements.data === undefined && this.evenements.error === undefined;
     }
 
     get vide() {
@@ -33,5 +38,13 @@ export default class ChronologieClient extends LightningElement {
 
     get erreur() {
         return this.evenements.error !== undefined;
+    }
+
+    ouvrir(event) {
+        event.preventDefault();
+        this[NavigationMixin.Navigate]({
+            type: 'standard__recordPage',
+            attributes: { recordId: event.currentTarget.dataset.id, actionName: 'view' }
+        });
     }
 }
