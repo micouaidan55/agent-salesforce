@@ -14,7 +14,7 @@ La fiche du client Hôtel des Canuts réunit ses factures, sa relance à valider
 
 Un prospect inconnu devient un Lead, un devis d'un client connu une Opportunity.
 
-![Liste des Leads](docs/captures/leads.png)
+![Prospect Camille Fontaine créé depuis un email](docs/captures/prospect.png)
 
 Un email suspect devient une demande « à vérifier », sans réponse proposée (ici, Galerie Nova). Un email *confirmé* comme fraude par un humain ne crée ni demande ni prospect, seulement une tâche « Email bloqué » : le code le fait, mais la démo mesurée n'en contient pas.
 
@@ -60,7 +60,7 @@ Mesurés sur une vraie organisation Developer Edition (Agentforce), avec le jeu 
 
 Fiches par objet, identiques après les deux passages : 11 comptes, 10 contacts, 5 demandes (Case), 1 prospect (Lead), 2 opportunités, 19 factures, 15 relances, 5 tâches.
 
-- Le temps est presque entièrement celui des appels à Claude (tri des 18 emails de la boîte, préparation des relances, lecture des réponses) . La part Salesforce n'a pas été mesurée séparément.
+- Le temps comprend les appels à Claude (tri des 18 emails de la boîte, préparation des relances, lecture des réponses) et les envois à Salesforce ; la part de chacun n'a pas été mesurée séparément.
 - Les appels Salesforce sont comptés par le pont lui-même : chaque requête SOQL et chaque écriture (une par fiche ; une tâche, qui n'a pas d'identifiant externe, demande en plus des recherches).
 - Le champ formule `Statut_Paiement__c` compare l'échéance à la vraie date du jour de Salesforce, pas à la date de la démo : une facture « à payer » le 15/10/2026 s'affiche « en retard » plus tard.
 
