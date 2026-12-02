@@ -1,3 +1,4 @@
+import json
 import subprocess
 from unittest.mock import MagicMock
 
@@ -129,17 +130,38 @@ def test_depuis_cli_organisation_non_connectee(monkeypatch):
         SalesforceCrm.depuis_cli("atelier-lumiere")
 
 
+def _faux_sf(monkeypatch, jeton_affiche="REDACTED" * 9, jeton="tok"):
+    appels = []
+
+    def run(commande, **k):
+        appels.append(commande)
+        if "show-access-token" in commande:
+            sortie = {"result": {"accessToken": jeton}}
+        else:
+            sortie = {"result": {"accessToken": jeton_affiche, "instanceUrl": "https://x.my.salesforce.com"}}
+        return subprocess.CompletedProcess(commande, 0, stdout=json.dumps(sortie), stderr="")
+
+    monkeypatch.setattr(module_crm.subprocess, "run", run)
+    return appels
+
+
 def test_depuis_cli_construit_le_client(monkeypatch):
-    sortie = '{"result": {"accessToken": "tok", "instanceUrl": "https://x.my.salesforce.com"}}'
-    monkeypatch.setattr(
-        module_crm.subprocess, "run",
-        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=sortie, stderr=""),
-    )
+    appels = _faux_sf(monkeypatch)
     faux = MagicMock()
     monkeypatch.setattr(module_crm, "Salesforce", faux)
     crm = SalesforceCrm.depuis_cli("atelier-lumiere")
     faux.assert_called_once_with(instance_url="https://x.my.salesforce.com", session_id="tok")
     assert crm.appels == 0
+    assert ["sf", "org", "auth", "show-access-token", "--target-org", "atelier-lumiere", "--json"] in appels
+
+
+def test_depuis_cli_refuse_un_jeton_masque(monkeypatch):
+    _faux_sf(monkeypatch, jeton="REDACTED" * 9)
+    faux = MagicMock()
+    monkeypatch.setattr(module_crm, "Salesforce", faux)
+    with pytest.raises(ErreurCrm, match="sf org login web"):
+        SalesforceCrm.depuis_cli("atelier-lumiere")
+    faux.assert_not_called()
 
 
 def test_supprimer_ignore_les_fiches_deja_supprimees():

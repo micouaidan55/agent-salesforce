@@ -69,26 +69,39 @@ class SalesforceCrm:
 
     @classmethod
     def depuis_cli(cls, alias: str) -> "SalesforceCrm":
+        """Adresse de l'organisation par `sf org display`, jeton par `sf org auth show-access-token`.
+
+        `sf org display --json` masque le jeton (« REDACTED ») : on ne s'en sert jamais.
+        """
+        non_connectee = ErreurCrm(
+            f"L'organisation « {alias} » n'est pas connectée. Connectez-la avec : {COMMANDE_CONNEXION}"
+        )
+
+        def lire(*commande: str) -> dict:
+            try:
+                sortie = subprocess.run(
+                    ["sf", *commande, "--target-org", alias, "--json"],
+                    capture_output=True, text=True, check=False,
+                )
+            except FileNotFoundError:
+                raise ErreurCrm(
+                    "Salesforce CLI (`sf`) est introuvable. Installez-la, puis connectez "
+                    f"l'organisation : {COMMANDE_CONNEXION}"
+                ) from None
+            try:
+                if sortie.returncode != 0:
+                    raise ValueError("code de retour non nul")
+                return json.loads(sortie.stdout)["result"]
+            except (ValueError, KeyError, TypeError):
+                raise non_connectee from None
+
         try:
-            sortie = subprocess.run(
-                ["sf", "org", "display", "--target-org", alias, "--json"],
-                capture_output=True, text=True, check=False,
-            )
-        except FileNotFoundError:
-            raise ErreurCrm(
-                "Salesforce CLI (`sf`) est introuvable. Installez-la, puis connectez "
-                f"l'organisation : {COMMANDE_CONNEXION}"
-            ) from None
-        try:
-            resultat = json.loads(sortie.stdout)["result"]
-            if sortie.returncode != 0:
-                raise ValueError("code de retour non nul")
-            jeton, url = resultat["accessToken"], resultat["instanceUrl"]
-        except (ValueError, KeyError, TypeError):
-            raise ErreurCrm(
-                f"L'organisation « {alias} » n'est pas connectée. "
-                f"Connectez-la avec : {COMMANDE_CONNEXION}"
-            ) from None
+            url = lire("org", "display")["instanceUrl"]
+            jeton = lire("org", "auth", "show-access-token")["accessToken"]
+        except (KeyError, TypeError):
+            raise non_connectee from None
+        if not isinstance(jeton, str) or not jeton or "REDACTED" in jeton:
+            raise non_connectee
         try:
             return cls(Salesforce(instance_url=url, session_id=jeton))
         except SalesforceError as e:
