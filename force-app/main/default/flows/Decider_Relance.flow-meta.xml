@@ -352,6 +352,10 @@
             <fieldText>Raison de l&apos;annulation</fieldText>
             <fieldType>InputField</fieldType>
             <isRequired>true</isRequired>
+            <validationRule>
+                <errorMessage>Indiquez une raison (pas seulement des espaces).</errorMessage>
+                <formulaExpression>LEN(TRIM({!Raison})) &gt; 0</formulaExpression>
+            </validationRule>
             <visibilityRule>
                 <conditionLogic>and</conditionLogic>
                 <conditions>

@@ -212,20 +212,85 @@ def textes(racine):
     return [e.text for e in racine.iter() if e.text and e.text.strip()]
 
 
+def trouve(racine, balise, nom):
+    for e in racine.findall(f"m:{balise}", NS):
+        if valeur(e, "name") == nom:
+            return e
+    raise AssertionError(f"{balise} {nom} absent")
+
+
+def champ_ecran(ecran, nom):
+    for c in ecran.findall("m:fields", NS):
+        if valeur(c, "name") == nom:
+            return c
+    raise AssertionError(f"champ {nom} absent")
+
+
+def conditions(element):
+    return [(valeur(c, "leftValueReference"), valeur(c, "operator"),
+             c.findtext("m:rightValue/m:stringValue", namespaces=NS))
+            for c in element.iter("{%s}conditions" % NS["m"])]
+
+
 def test_flow_decider():
     racine = flux("Decider_Relance")
     assert valeur(racine, "processType") == "Flow"
     assert valeur(racine, "status") == "Active"
     assert valeur(racine, "apiVersion") == "62.0"
-    entree = [v for v in racine.findall("m:variables", NS)
-              if valeur(v, "name") == "recordId"]
-    assert entree and valeur(entree[0], "isInput") == "true"
-    tous = textes(racine)
-    for choix in ("Approuver", "Reporter", "Annuler"):
-        assert choix in tous
-    assert "Décision enregistrée" in tous
-    assert "Raison_Annulation__c" in tous and "Report_Jours__c" in tous
-    assert "Raison_Controle__c" in tous
+    entree = trouve(racine, "variables", "recordId")
+    assert valeur(entree, "isInput") == "true"
+
+    # la décision d'entrée
+    entree_dec = trouve(racine, "decisions", "Statut_ouvert")
+    regle = entree_dec.find("m:rules", NS)
+    assert valeur(regle, "conditionLogic") == "or"
+    assert sorted(c[2] for c in conditions(regle)) == ["Bloquée par le contrôle", "À valider"]
+    assert all(c[0] == "Relance.Statut__c" and c[1] == "EqualTo" for c in conditions(regle))
+    assert regle.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_relire"
+    defaut = entree_dec.findtext("m:defaultConnector/m:targetReference", namespaces=NS)
+    ecran_deja = trouve(racine, "screens", defaut)
+    assert [valeur(c, "fieldText") for c in ecran_deja.findall("m:fields", NS)] == [
+        "<p>Cette relance a déjà été traitée.</p>"]
+    assert ecran_deja.find("m:connector", NS) is None
+
+    # écran 2 : choix, jours, raison
+    decision = trouve(racine, "screens", "Ecran_decision")
+    radio = champ_ecran(decision, "Decision_choisie")
+    assert valeur(radio, "fieldType") == "RadioButtons"
+    refs = [r.text for r in radio.findall("m:choiceReferences", NS)]
+    valeurs = [trouve(racine, "choices", r).findtext("m:value/m:stringValue", namespaces=NS)
+               for r in refs]
+    assert valeurs == ["Approuver", "Reporter", "Annuler"]
+    jours = champ_ecran(decision, "Jours")
+    assert jours.findtext("m:defaultValue/m:numberValue", namespaces=NS) == "7.0"
+    formule = jours.findtext("m:validationRule/m:formulaExpression", namespaces=NS)
+    assert ">= 1" in formule and "<= 90" in formule
+    assert [c[1:] for c in conditions(jours.find("m:visibilityRule", NS))] == [("EqualTo", "Reporter")]
+    raison = champ_ecran(decision, "Raison")
+    assert valeur(raison, "isRequired") == "true"
+    assert [c for c in conditions(raison.find("m:visibilityRule", NS))] == [
+        ("Decision_choisie", "EqualTo", "Annuler")]
+    assert "TRIM" in raison.findtext("m:validationRule/m:formulaExpression", namespaces=NS)
+
+    # la mise à jour
+    maj = trouve(racine, "recordUpdates", "Enregistrer_la_decision")
+    ecrits = {valeur(i, "field"): i.find("m:value", NS) for i in maj.findall("m:inputAssignments", NS)}
+    assert ecrits["Statut__c"].findtext("m:stringValue", namespaces=NS) == "Décision enregistrée"
+    assert ecrits["Decision__c"].findtext("m:elementReference", namespaces=NS) == "Decision_choisie"
+    assert ecrits["Report_Jours__c"].findtext("m:elementReference", namespaces=NS) == "varJours"
+    assert ecrits["Raison_Annulation__c"].findtext("m:elementReference", namespaces=NS) == "varRaison"
+    assert ecrits["Objet__c"].findtext("m:elementReference", namespaces=NS) == "Objet"
+    assert ecrits["Texte__c"].findtext("m:elementReference", namespaces=NS) == "Texte"
+    # Raison_Controle__c est vidé : variable jamais affectée
+    vide = ecrits["Raison_Controle__c"].findtext("m:elementReference", namespaces=NS)
+    assert vide == "varVide"
+    assert not [a for a in racine.iter("{%s}assignToReference" % NS["m"]) if a.text == vide]
+    assert maj.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_final"
+
+    # écran final
+    final = trouve(racine, "screens", "Ecran_final")
+    assert [valeur(c, "fieldText") for c in final.findall("m:fields", NS)] == [
+        "<p>Décision enregistrée. Le pont la fera contrôler par agent-relances au prochain passage.</p>"]
 
 
 def test_flow_bloquee():
@@ -247,8 +312,10 @@ def test_action_decider():
     racine = ET.parse(chemin).getroot()
     assert valeur(racine, "type") == "Flow"
     assert valeur(racine, "flowDefinition") == "Decider_Relance"
-    mise_en_page = (DEFAUT / "layouts/Relance__c-Presentation Relance.layout-meta.xml").read_text()
-    assert "Relance__c.Decider" in mise_en_page
+    mise_en_page = ET.parse(DEFAUT / "layouts/Relance__c-Presentation Relance.layout-meta.xml").getroot()
+    listes = mise_en_page.findall("m:platformActionList/m:platformActionListItems", NS)
+    assert [(valeur(i, "actionName"), valeur(i, "actionType")) for i in listes] == [
+        ("Relance__c.Decider", "QuickAction")]
 
 
 def test_flowtest_bloquee():
