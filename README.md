@@ -16,9 +16,9 @@ Un prospect inconnu devient un Lead, un devis d'un client connu une Opportunity.
 
 ![Liste des Leads](docs/captures/leads.png)
 
-Un email confirmé comme fraude ne crée ni demande ni prospect : seulement une tâche d'alerte pour un humain.
+Un email suspect devient une demande « à vérifier », sans réponse proposée (ici, Galerie Nova). Un email *confirmé* comme fraude par un humain ne crée ni demande ni prospect, seulement une tâche « Email bloqué » : le code le fait, mais la démo mesurée n'en contient pas.
 
-![Tâche « Email bloqué »](docs/captures/tache-email-bloque.png)
+![Demande à vérifier de Galerie Nova](docs/captures/demande-a-verifier.png)
 
 ## Ce que fait l'étape A
 
@@ -34,7 +34,8 @@ Le pont rejoue la matinée de l'entreprise (boîte mail, factures, relances) et 
 | Une relance préparée (agent-relances) | Une relance à valider (`Relance__c`) : palier, ton, montant, texte, problèmes détectés |
 | Une réponse du client à une relance | Une tâche (Task) sur la relance |
 | Un client sans fiche | Une tâche « Compléter la fiche client » |
-| Un email confirmé comme fraude | Une tâche « Email bloqué », rien d'autre |
+| Un email suspect (catégorie réclamation, rendez-vous, information ou devis) | Une demande (Case) marquée « à vérifier », sans brouillon de réponse |
+| Un email confirmé comme fraude par un humain | Une tâche « Email bloqué », rien d'autre (absent de la démo mesurée) |
 
 Choix de conception qui comptent :
 
@@ -59,8 +60,8 @@ Mesurés sur une vraie organisation Developer Edition (Agentforce), avec le jeu 
 
 Fiches par objet, identiques après les deux passages : 11 comptes, 10 contacts, 5 demandes (Case), 1 prospect (Lead), 2 opportunités, 19 factures, 15 relances, 5 tâches.
 
-- Le temps est presque entièrement celui des appels à Claude (tri des 18 emails de la boîte, préparation des relances, lecture des réponses) ; l'écriture dans Salesforce ne pèse qu'une petite partie. Je n'ai pas mesuré les deux parts séparément.
-- Les appels Salesforce sont comptés par le pont lui-même : chaque requête SOQL et chaque écriture (une par fiche, deux ou trois pour une tâche, qui n'a pas d'identifiant externe).
+- Le temps est presque entièrement celui des appels à Claude (tri des 18 emails de la boîte, préparation des relances, lecture des réponses) . La part Salesforce n'a pas été mesurée séparément.
+- Les appels Salesforce sont comptés par le pont lui-même : chaque requête SOQL et chaque écriture (une par fiche ; une tâche, qui n'a pas d'identifiant externe, demande en plus des recherches).
 - Le champ formule `Statut_Paiement__c` compare l'échéance à la vraie date du jour de Salesforce, pas à la date de la démo : une facture « à payer » le 15/10/2026 s'affiche « en retard » plus tard.
 
 ## Installer
