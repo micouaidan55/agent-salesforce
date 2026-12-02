@@ -1,7 +1,8 @@
 """Correspondance : chaque email trié par agent-emails devient la bonne fiche Salesforce."""
 
 import hashlib
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from agent_emails.models import Category, Email, EmailResult, EmailStatus, Urgency
 from agent_emails.pipeline.runner import RELANCE_NOTE
@@ -16,6 +17,7 @@ from agent_salesforce.textes import (
 )
 
 LIMITE_ID = 120
+FUSEAU_PAR_DEFAUT = ZoneInfo("Europe/Paris")  # un email sans fuseau est lu comme heure de Paris
 PRIORITES = {Urgency.HIGH: "High", Urgency.NORMAL: "Medium", Urgency.LOW: "Low"}
 LIBELLES = {
     Category.COMPLAINT: "Réclamation",
@@ -24,6 +26,11 @@ LIBELLES = {
 }
 # Un email suspect n'ouvre jamais de piste commerciale : la demande de devis devient un Case à vérifier.
 LIBELLES_SUSPECT = LIBELLES | {Category.QUOTE: "Demande de devis"}
+
+
+def _date_reception(recu: datetime) -> str:
+    """ISO 8601 avec décalage : Salesforce n'a pas à deviner le fuseau d'une date naïve."""
+    return (recu if recu.tzinfo else recu.replace(tzinfo=FUSEAU_PAR_DEFAUT)).isoformat()
 
 
 def id_email(email: Email, suffixe: str = "") -> str:
@@ -101,7 +108,7 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
             "Categorie_Agent__c": libelles[triage.category],
             "Brouillon_Reponse__c": brouillon,
             "A_Verifier__c": resultat.status in (EmailStatus.SUSPECT, EmailStatus.TO_CHECK),
-            "Date_Reception__c": email.received_at.isoformat(),
+            "Date_Reception__c": _date_reception(email.received_at),
             **_references(client, adresse),
         }
         return [Fiche("Case", identifiant, propres(champs) | {"A_Verifier__c": champs["A_Verifier__c"]})]
@@ -115,7 +122,7 @@ def fiches_email(resultat: EmailResult, clients: list[Client], aujourd_hui: date
                 "CloseDate": (aujourd_hui + timedelta(days=30)).isoformat(),
                 "Description": description,
                 "Brouillon_Reponse__c": brouillon,
-                "Date_Reception__c": email.received_at.isoformat(),
+                "Date_Reception__c": _date_reception(email.received_at),
                 "Account": {"Id_Agent__c": id_compte(client)},
             }
             return [Fiche("Opportunity", identifiant, propres(champs))]

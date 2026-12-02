@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from agent_factures.storage.db import connect as connecter_factures
@@ -93,13 +93,11 @@ def test_reporter_et_annuler(espace):
 
 
 def test_reference_inconnue_avertit(espace):
-    resultats, avertissements = appliquer([
-        decision("R-00999"), decision("R-00009"),  # absente, et déjà validée
-    ], espace, JOUR)
+    resultats, avertissements = appliquer([decision("R-00999"), decision("R-XYZ")], espace, JOUR)
     assert resultats == []
     assert avertissements == [
-        "R-00999 : introuvable ou déjà traitée dans agent-relances, décision ignorée",
-        "R-00009 : introuvable ou déjà traitée dans agent-relances, décision ignorée",
+        "R-00999 : introuvable dans agent-relances, décision ignorée",
+        "R-XYZ : introuvable dans agent-relances, décision ignorée",
     ]
 
 
@@ -136,3 +134,62 @@ def test_fiches_de_retour_vident_la_decision_si_bloquee():
     assert "Decision__c" in bloquee.champs and bloquee.champs["Decision__c"] is None
     assert validee.champs == {"Statut__c": "Validée", "Raison_Controle__c": None}
     assert reportee.champs == {"Statut__c": "Reportée", "Raison_Controle__c": None}
+
+
+def test_raison_de_controle_coupee_a_4000():
+    fiche = fiches_de_retour([ResultatDecision("R-00013", "Bloquée par le contrôle", "x" * 5000, None)])[0]
+    assert len(fiche.champs["Raison_Controle__c"]) == 4000
+
+
+def test_rattrapage_d_une_relance_deja_traitee(espace):
+    # R-00009 est déjà validée dans la démo, R-00014 est reportée à la main avant la décision.
+    _, store, _ = bases_relances(espace)
+    store.postpone(14, 5, JOUR)
+    resultats, avertissements = appliquer([decision("R-00009"), decision("R-00014", "Annuler")], espace, JOUR)
+    assert avertissements == ["R-00009 : déjà traitée dans agent-relances, statut recopié",
+                              "R-00014 : déjà traitée dans agent-relances, statut recopié"]
+    assert resultats[0].statut == "Validée"  # eml recopié : voir le test d'idempotence
+    assert (resultats[1].statut, resultats[1].report_jours) == ("Reportée", 5)
+    assert statut_en_base(espace, 14).status == ReminderStatus.POSTPONED  # rien n'a été rejoué
+
+
+def test_choix_inconnu_est_bloque(espace):
+    resultats, _ = appliquer([decision(choix="Peut-être")], espace, JOUR)
+    r = resultats[0]
+    assert r.statut == "Bloquée par le contrôle"
+    assert r.raison == "Décision inconnue : Peut-être. Choisissez Approuver, Reporter ou Annuler."
+    assert fiches_de_retour(resultats)[0].champs["Decision__c"] is None
+    assert statut_en_base(espace, 13).status == ReminderStatus.TO_VALIDATE
+
+
+def test_une_exception_ne_fait_pas_perdre_le_lot(espace, monkeypatch):
+    from agent_relances.storage.repository import ReminderStore
+    vrai = ReminderStore.postpone
+
+    def casse(self, numero, jours, today):
+        if numero == 13:
+            raise RuntimeError("base verrouillée")
+        return vrai(self, numero, jours, today)
+
+    monkeypatch.setattr(ReminderStore, "postpone", casse)
+    resultats, _ = appliquer([decision("R-00013", "Reporter"), decision("R-00014", "Reporter")], espace, JOUR)
+    assert resultats[0].statut == "Bloquée par le contrôle" and "base verrouillée" in resultats[0].raison
+    assert resultats[1].statut == "Reportée"
+
+
+@pytest.mark.parametrize("demande, applique", [(0, 1), (-3, 1), (120, 90), (30, 30)])
+def test_report_hors_bornes(espace, demande, applique):
+    resultats, avertissements = appliquer([decision(choix="Reporter", jours=demande)], espace, JOUR)
+    assert resultats[0].report_jours == applique
+    assert fiches_de_retour(resultats)[0].champs["Report_Jours__c"] == applique
+    assert statut_en_base(espace, 13).postponed_until == date(2026, 10, 15) + timedelta(days=applique)
+    assert bool(avertissements) == (demande != applique)
+
+
+def test_appliquer_deux_fois_est_idempotent(espace):
+    objet, texte = texte_de(espace, 13)
+    premier, _ = appliquer([decision(objet=objet, texte=texte)], espace, JOUR)
+    second, avertissements = appliquer([decision(objet=objet, texte=texte)], espace, JOUR)
+    assert len(list(espace.boite_envoi.glob("*.eml"))) == 1
+    assert second[0].statut == "Validée" and second[0].eml == premier[0].eml
+    assert avertissements == ["R-00013 : déjà traitée dans agent-relances, statut recopié"]

@@ -78,7 +78,7 @@ def test_reclamation_client_connu_rattachee():
     assert c["Contact"] == {"Id_Agent__c": "contact:compta@hotel-canuts.fr"}
     assert c["Subject"] == "Lampe cassée" and c["Origin"] == "Email" and c["Priority"] == "High"
     assert c["Description"] == "Lampe arrivée cassée\n\nBonjour, la lampe est cassée."
-    assert c["Date_Reception__c"] == "2026-10-15T09:00:00"
+    assert c["Date_Reception__c"] == "2026-10-15T09:00:00+02:00"
     assert c["Categorie_Agent__c"] == "Réclamation"
     assert c["Brouillon_Reponse__c"] == r.draft
     assert c["A_Verifier__c"] is False
@@ -145,7 +145,7 @@ def test_devis_client_connu_opportunite():
     c = f.champs
     assert c["Name"] == "Devis – Dix suspensions" and c["StageName"] == "Qualification"
     assert c["CloseDate"] == "2026-11-14"
-    assert c["Date_Reception__c"] == "2026-10-15T09:00:00"
+    assert c["Date_Reception__c"] == "2026-10-15T09:00:00+02:00"
     assert c["Account"] == {"Id_Agent__c": "client:" + CANUTS.key}
     for mot in ("suspensions", "10", "décembre", "2000 €"):
         assert mot in c["Description"]
