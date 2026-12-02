@@ -101,3 +101,19 @@ def test_anthropic_est_une_dependance_declaree():
     from pathlib import Path
     projet = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())
     assert any(d.split(">")[0].split("=")[0].strip() == "anthropic" for d in projet["project"]["dependencies"])
+
+
+def test_cli_appliquer_decisions_sans_espace(capsys, monkeypatch, tmp_path):
+    monkeypatch.setenv("SF_ESPACE", str(tmp_path / "vide"))
+    monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", lambda alias: CrmEspion())
+    assert cli.main(["appliquer-decisions"]) == 2
+    assert "Lancez d'abord synchroniser." in capsys.readouterr().err
+
+
+def test_cli_appliquer_decisions_code_1_si_erreurs(capsys, monkeypatch):
+    from agent_salesforce.synchro import RapportDecisions
+    monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", lambda alias: CrmEspion())
+    monkeypatch.setattr(cli, "appliquer_decisions",
+                        lambda config, crm: RapportDecisions(erreurs=[("R-00013", "refusée")]))
+    assert cli.main(["appliquer-decisions"]) == 1
+    assert "R-00013 : refusée" in capsys.readouterr().out

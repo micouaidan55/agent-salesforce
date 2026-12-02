@@ -49,6 +49,7 @@ class FauxCrm:
                 id_externe=cle[1], statut=c.get("Statut__c") or "", decision=c.get("Decision__c"),
                 report_jours=c.get("Report_Jours__c"), raison_annulation=c.get("Raison_Annulation__c"),
                 objet=c.get("Objet__c"), texte=c.get("Texte__c"),
+                raison_controle=c.get("Raison_Controle__c"),
             )
             for cle, c in self.fiches.items() if cle[0] == "Relance__c" and cle[1]
         ]

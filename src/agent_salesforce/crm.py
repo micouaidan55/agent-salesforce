@@ -54,6 +54,7 @@ class EtatRelance:
     raison_annulation: str | None
     objet: str | None
     texte: str | None
+    raison_controle: str | None = None
 
 
 class Crm(Protocol):
@@ -193,7 +194,8 @@ class SalesforceCrm:
     def relances_du_pont(self) -> list[EtatRelance]:
         """Les `Relance__c` du pont (Id_Agent__c renseigné), avec la décision prise dans Salesforce."""
         enregistrements = self._requete(
-            "SELECT Id_Agent__c, Statut__c, Decision__c, Report_Jours__c, Raison_Annulation__c, Objet__c, Texte__c "
+            "SELECT Id_Agent__c, Statut__c, Decision__c, Report_Jours__c, Raison_Annulation__c, Objet__c, Texte__c, "
+            "Raison_Controle__c "
             "FROM Relance__c WHERE Id_Agent__c != null"
         )
         return [
@@ -201,6 +203,7 @@ class SalesforceCrm:
                 id_externe=e["Id_Agent__c"], statut=e.get("Statut__c") or "", decision=e.get("Decision__c"),
                 report_jours=int(e["Report_Jours__c"]) if e.get("Report_Jours__c") is not None else None,
                 raison_annulation=e.get("Raison_Annulation__c"), objet=e.get("Objet__c"), texte=e.get("Texte__c"),
+                raison_controle=e.get("Raison_Controle__c"),
             )
             for e in enregistrements
         ]

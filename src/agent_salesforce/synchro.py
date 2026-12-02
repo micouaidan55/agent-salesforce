@@ -7,7 +7,7 @@ from datetime import date
 
 from agent_emails.models import EmailResult
 from agent_factures.storage.repository import StoredInvoice
-from agent_relances.models import Client, client_key
+from agent_relances.models import Client, ReminderStatus, client_key
 from agent_relances.storage.repository import StoredReminder
 
 from agent_salesforce import sources
@@ -16,8 +16,11 @@ from agent_salesforce.correspondance.comptes import fiches_compte
 from agent_salesforce.correspondance.emails import fiches_email
 from agent_salesforce.correspondance.factures import fiche_facture
 from agent_salesforce.correspondance.relances import fiche_fiche_manquante, fiche_reponse, fiche_relance
-from agent_salesforce.crm import Crm, Fiche
-from agent_salesforce.espace import reinitialiser
+from agent_salesforce.crm import Crm, EtatRelance, Fiche
+from agent_salesforce.decisions import (
+    ResultatDecision, appliquer, decisions_a_appliquer, decisions_a_reappliquer, fiches_de_retour,
+)
+from agent_salesforce.espace import PRET, EspaceRefuse, chemins as chemins_de, reinitialiser
 from agent_salesforce.textes import TEXTE_COURT, coupe
 
 
@@ -29,11 +32,16 @@ class Rapport:
     appels: int = 0
     secondes: float = 0.0
     cout_usd: float = 0.0
+    decisions_reappliquees: int = 0
+    avertissements: list[str] = field(default_factory=list)
 
     def texte(self) -> str:
         lignes = []
         for objet in sorted(set(self.crees) | set(self.mis_a_jour)):
             lignes.append(f"{objet} : {self.crees[objet]} créée(s), {self.mis_a_jour[objet]} mise(s) à jour")
+        if self.decisions_reappliquees:
+            lignes.append(f"Décisions réappliquées : {self.decisions_reappliquees}")
+        lignes.extend(f"Avertissement : {a}" for a in self.avertissements)
         lignes.append(f"Appels Salesforce : {self.appels}")
         lignes.append(f"Durée : {self.secondes:.1f} s")
         lignes.append(f"Coût des agents : {self.cout_usd:.3f} $")
@@ -54,11 +62,24 @@ class Matinee:
     fiches_manquantes: list[str]
     reponses: list[dict]
     cout_usd: float = 0.0
+    connues: frozenset[str] = frozenset()  # Relance__c déjà dans Salesforce : l'humain en possède le texte
 
 
 def _compte_minimal(cle: str, nom: str) -> Fiche:
     return Fiche("Account", f"client:{cle}",
                  {"Name": coupe(nom.strip(), TEXTE_COURT), "Type": "Customer - Direct"})
+
+
+CHAMPS_DE_L_HUMAIN = ("Objet__c", "Texte__c", "Statut__c", "Raison_Controle__c")
+
+
+def _fiche_relance_respectueuse(relance: StoredReminder, connues: frozenset[str]) -> Fiche:
+    """Une relance encore « à valider » qui existe déjà dans Salesforce n'écrase ni son texte, ni son statut."""
+    fiche = fiche_relance(relance)
+    if fiche.id_externe in connues and relance.status == ReminderStatus.TO_VALIDATE:
+        return Fiche(fiche.objet, fiche.id_externe,
+                     {k: v for k, v in fiche.champs.items() if k not in CHAMPS_DE_L_HUMAIN})
+    return fiche
 
 
 def fiches_de_la_matinee(m: Matinee, aujourd_hui: date) -> list[Fiche]:
@@ -82,7 +103,7 @@ def fiches_de_la_matinee(m: Matinee, aujourd_hui: date) -> list[Fiche]:
         fiches.extend(fiches_compte(client))
     fiches.extend(_compte_minimal(cle, nom) for cle, nom in inconnus.items())
     fiches.extend(factures)
-    fiches.extend(fiche_relance(r) for r in m.relances)
+    fiches.extend(_fiche_relance_respectueuse(r, m.connues) for r in m.relances)
     fiches.extend(fiche_fiche_manquante(nom) for nom in m.fiches_manquantes)
     for resultat in m.emails:
         fiches.extend(fiches_email(resultat, m.clients, aujourd_hui))
@@ -112,11 +133,60 @@ def envoyer(fiches: list[Fiche], crm: Crm) -> Rapport:
     return rapport
 
 
+@dataclass
+class RapportDecisions:
+    resultats: list[ResultatDecision] = field(default_factory=list)
+    avertissements: list[str] = field(default_factory=list)
+    erreurs: list[tuple[str, str]] = field(default_factory=list)
+    appels: int = 0
+
+    def texte(self) -> str:
+        if not self.resultats and not self.avertissements and not self.erreurs:
+            return f"Aucune décision à appliquer.\nAppels Salesforce : {self.appels}"
+        lignes = []
+        for r in self.resultats:
+            if r.eml:
+                detail = f"email prêt (non envoyé) : {r.eml}"
+            elif r.report_jours is not None:
+                detail = f"reportée de {r.report_jours} jour(s)"
+            else:
+                detail = r.raison or ""
+            lignes.append(f"{r.reference} : {r.statut}" + (f" — {detail}" if detail else ""))
+        lignes.extend(f"Avertissement : {a}" for a in self.avertissements)
+        lignes.append(f"Appels Salesforce : {self.appels}")
+        if self.erreurs:
+            lignes.append("Erreurs :")
+            lignes.extend(f"{id_externe} : {message}" for id_externe, message in self.erreurs)
+        else:
+            lignes.append("Aucune erreur.")
+        return "\n".join(lignes)
+
+
+def appliquer_decisions(config: Config, crm: Crm) -> RapportDecisions:
+    """Applique les décisions « enregistrées » dans l'espace tel qu'il est (aucune remise à zéro, aucun appel à Claude)."""
+    if not (config.espace / PRET).exists():
+        raise EspaceRefuse("Lancez d'abord synchroniser.")
+    chemins = chemins_de(config)
+    decisions = decisions_a_appliquer(crm.relances_du_pont())
+    resultats, avertissements = appliquer(decisions, chemins, config.date)
+    envoi = envoyer(fiches_de_retour(resultats), crm)
+    return RapportDecisions(resultats, avertissements, envoi.erreurs, crm.appels)
+
+
+def _retours_a_envoyer(resultats: list[ResultatDecision], etats: dict[str, EtatRelance],
+                       enregistrees: set[str]) -> list[Fiche]:
+    """Une décision rejouée n'est renvoyée que si son statut diffère de celui de Salesforce, qui est déjà juste sinon."""
+    utiles = [r for r in resultats if r.reference in enregistrees or r.statut != etats[r.reference].statut]
+    return fiches_de_retour(utiles)
+
+
 def synchroniser(config: Config, crm: Crm, api) -> Rapport:
     """Rejoue la matinée : l'espace de démo est toujours remis à zéro avant de lire les agents.
 
     Sans cette remise à zéro, agent-relances recréerait ses relances en attente sous de
-    nouveaux numéros R-, donc de nouvelles Relance__c à chaque passage.
+    nouveaux numéros R-, donc de nouvelles Relance__c à chaque passage. Les décisions déjà
+    prises dans Salesforce sont ensuite rejouées dans l'espace, et ce que l'humain possède
+    (texte, statut, raison du contrôle) n'est jamais réécrit par le pont.
     """
     debut = time.perf_counter()
     chemins = reinitialiser(config)
@@ -127,8 +197,20 @@ def synchroniser(config: Config, crm: Crm, api) -> Rapport:
     relances, manquants, cout_relances = sources.preparer_relances(chemins, aujourd_hui, api)
     reponses, cout_reponses = sources.lire_reponses(chemins, aujourd_hui, api)
     cout = cout_tri + cout_relances + cout_reponses
-    matinee = Matinee(clients, factures, emails, relances, manquants, reponses, cout)
-    rapport = envoyer(fiches_de_la_matinee(matinee, aujourd_hui), crm)
+    etats = crm.relances_du_pont()
+    par_reference = {e.id_externe: e for e in etats}
+    decisions = decisions_a_reappliquer(etats)
+    retours: list[Fiche] = []
+    avertissements: list[str] = []
+    if decisions:
+        resultats, avertissements = appliquer(decisions, chemins, aujourd_hui)
+        retours = _retours_a_envoyer(
+            resultats, par_reference, {d.reference for d in decisions_a_appliquer(etats)})
+        relances = sources.lire_relances(chemins)
+    matinee = Matinee(clients, factures, emails, relances, manquants, reponses, cout, frozenset(par_reference))
+    rapport = envoyer([*fiches_de_la_matinee(matinee, aujourd_hui), *retours], crm)
+    rapport.decisions_reappliquees = len(decisions)
+    rapport.avertissements = avertissements
     rapport.appels = crm.appels
     rapport.secondes = time.perf_counter() - debut
     rapport.cout_usd = cout

@@ -215,7 +215,8 @@ def test_relances_du_pont_lues_dans_salesforce():
     ]}
     etats = crm.relances_du_pont()
     assert sf.query.call_args.args[0] == (
-        "SELECT Id_Agent__c, Statut__c, Decision__c, Report_Jours__c, Raison_Annulation__c, Objet__c, Texte__c "
+        "SELECT Id_Agent__c, Statut__c, Decision__c, Report_Jours__c, Raison_Annulation__c, Objet__c, Texte__c, "
+        "Raison_Controle__c "
         "FROM Relance__c WHERE Id_Agent__c != null"
     )
     assert etats[0] == module_crm.EtatRelance("R-00013", "Décision enregistrée", "Reporter", 14, None, None, None)

@@ -86,3 +86,13 @@ def lire_reponses(c: Chemins, aujourd_hui: date, api) -> tuple[list[dict], float
     reponses = recovery.list_replies()
     cout = sum(float(r.get("cost_usd") or 0) for r in reponses if r["id"] in nouvelles)
     return reponses, cout
+
+
+def lire_relances(c: Chemins) -> list[StoredReminder]:
+    """Les relances de l'espace telles qu'elles sont (sans rien préparer, donc sans appel à Claude)."""
+    source, store, _ = bases_relances(c)
+    try:
+        return store.list_reminders()
+    finally:
+        store._conn.close()  # noqa: SLF001
+        source._conn.close()  # noqa: SLF001

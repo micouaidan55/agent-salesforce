@@ -52,6 +52,27 @@ def decisions_a_appliquer(etats: list[EtatRelance]) -> list[Decision]:
     return decisions
 
 
+def decisions_a_reappliquer(etats: list[EtatRelance]) -> list[Decision]:
+    """Après la remise à zéro de l'espace : tout ce que Salesforce a déjà tranché est rejoué dans agent-relances.
+
+    L'espace refait perd les décisions (et le paiement d'une facture enregistré par le contrôle) ;
+    Salesforce, lui, les a gardées. Une relance « Bloquée » ou « À valider » n'a rien à rejouer.
+    """
+    decisions = decisions_a_appliquer(etats)
+    for e in etats:
+        if e.statut == "Validée" and e.decision == "Approuver":
+            choix, jours, raison = "Approuver", REPORT_PAR_DEFAUT, None
+        elif e.statut == "Reportée":
+            choix, jours, raison = "Reporter", REPORT_PAR_DEFAUT if e.report_jours is None else e.report_jours, None
+        elif e.statut == "Annulée":
+            choix, jours = "Annuler", REPORT_PAR_DEFAUT
+            raison = e.raison_annulation or e.raison_controle or "Annulée dans Salesforce"
+        else:
+            continue
+        decisions.append(Decision(e.id_externe, choix, jours, raison, e.objet or "", e.texte or ""))
+    return decisions
+
+
 ETATS_RATTRAPES = {
     ReminderStatus.VALIDATED: ("validée", {"Approuver"}),
     ReminderStatus.POSTPONED: ("reportée", {"Reporter"}),

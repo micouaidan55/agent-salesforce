@@ -203,3 +203,123 @@ def test_reclamation_du_contact_client_rattachee_sans_erreur():
     assert cas.champs["Contact"] == {"Id_Agent__c": "contact:compta@hotel-canuts.fr"}
     rapport = envoyer(fiches, FauxCrm())
     assert rapport.erreurs == [] and rapport.crees["Case"] == 1
+
+
+# -- étape B : décisions prises dans Salesforce --------------------------------------------
+
+@pytest.fixture
+def demo(tmp_path, monkeypatch):
+    config = Config(espace=tmp_path / "espace", date=DATE_DEMO, alias_org="test",
+                    instantane=Config.depuis_env().instantane)
+    monkeypatch.setattr(synchro.sources, "trier_boite", lambda c, d, api: ([], 0.0))
+    return config, FauxCrm()
+
+
+def relance_sf(crm, ref):
+    return crm.fiches[("Relance__c", ref)]
+
+
+def poser_decision(crm, ref, choix, **champs):
+    fiche = relance_sf(crm, ref)
+    fiche.update({"Decision__c": choix, "Statut__c": "Décision enregistrée", **champs})
+
+
+def statut_agent(config, numero):
+    from agent_salesforce.espace import chemins
+    from agent_salesforce.sources import lire_relances
+    return next(r for r in lire_relances(chemins(config)) if r.id == numero).status
+
+
+def test_appliquer_decisions_bout_en_bout(demo):
+    config, crm = demo
+    synchroniser(config, crm, None)
+    poser_decision(crm, "R-00013", "Approuver")
+    rapport = synchro.appliquer_decisions(config, crm)
+    assert rapport.erreurs == []
+    assert relance_sf(crm, "R-00013")["Statut__c"] == "Validée"
+    assert len(list((config.espace / "boite_envoi").glob("*.eml"))) == 1
+    assert "R-00013 : Validée — email prêt (non envoyé) : " in rapport.texte()
+    assert statut_agent(config, 13) == ReminderStatus.VALIDATED
+
+
+def test_resynchroniser_garde_la_validation(demo):
+    config, crm = demo
+    synchroniser(config, crm, None)
+    poser_decision(crm, "R-00013", "Approuver")
+    synchro.appliquer_decisions(config, crm)
+    nombre = sum(1 for c in crm.fiches if c[0] == "Relance__c")
+    rapport = synchroniser(config, crm, None)
+    assert rapport.erreurs == [] and rapport.decisions_reappliquees >= 1
+    assert relance_sf(crm, "R-00013")["Statut__c"] == "Validée"
+    assert sum(1 for c in crm.fiches if c[0] == "Relance__c") == nombre
+    assert statut_agent(config, 13) == ReminderStatus.VALIDATED
+
+
+def test_resynchroniser_garde_texte_et_blocage(demo):
+    config, crm = demo
+    synchroniser(config, crm, None)
+    relance_sf(crm, "R-00013").update({"Objet__c": "Mon objet", "Texte__c": "Mon texte corrigé"})
+    relance_sf(crm, "R-00014").update({"Statut__c": "Bloquée par le contrôle", "Raison_Controle__c": "montant faux"})
+    synchroniser(config, crm, None)
+    assert relance_sf(crm, "R-00013")["Texte__c"] == "Mon texte corrigé"
+    assert relance_sf(crm, "R-00013")["Objet__c"] == "Mon objet"
+    assert relance_sf(crm, "R-00013")["Statut__c"] == "À valider"
+    assert relance_sf(crm, "R-00014")["Statut__c"] == "Bloquée par le contrôle"
+    assert relance_sf(crm, "R-00014")["Raison_Controle__c"] == "montant faux"
+    assert statut_agent(config, 14) == ReminderStatus.TO_VALIDATE
+
+
+def test_resynchroniser_garde_l_annulation_du_controle(demo):
+    config, crm = demo
+    synchroniser(config, crm, None)
+    relance_sf(crm, "R-00013").update({"Statut__c": "Annulée", "Raison_Controle__c": "facture payée entre-temps",
+                                       "Decision__c": "Approuver"})
+    rapport = synchroniser(config, crm, None)
+    assert rapport.decisions_reappliquees == 1
+    assert relance_sf(crm, "R-00013")["Statut__c"] == "Annulée"
+    assert relance_sf(crm, "R-00013")["Raison_Controle__c"] == "facture payée entre-temps"
+    assert statut_agent(config, 13) == ReminderStatus.CANCELLED
+
+
+def test_resynchroniser_garde_le_report(demo):
+    config, crm = demo
+    synchroniser(config, crm, None)
+    poser_decision(crm, "R-00013", "Reporter", Report_Jours__c=14)
+    synchro.appliquer_decisions(config, crm)
+    synchroniser(config, crm, None)
+    assert relance_sf(crm, "R-00013")["Statut__c"] == "Reportée"
+    assert statut_agent(config, 13) == ReminderStatus.POSTPONED
+
+
+def test_relances_historiques_validees_sans_decision_intactes(demo):
+    config, crm = demo
+    synchroniser(config, crm, None)
+    validees = [c[1] for c, f in crm.fiches.items() if c[0] == "Relance__c" and f.get("Statut__c") == "Validée"]
+    assert validees  # R-00009 est validée dans l'instantané
+    avant = {r: dict(relance_sf(crm, r)) for r in validees}
+    rapport = synchroniser(config, crm, None)
+    assert rapport.decisions_reappliquees == 0
+    assert {r: relance_sf(crm, r) for r in validees} == avant
+
+
+def test_synchroniser_lit_salesforce_et_remonte_l_erreur(demo):
+    config, _ = demo
+
+    class CrmHorsLigne(FauxCrm):
+        def relances_du_pont(self):
+            raise ErreurCrm("session expirée")
+
+    with pytest.raises(ErreurCrm):
+        synchroniser(config, CrmHorsLigne(), None)
+
+
+def test_approbation_refusee_au_rejeu_devient_bloquee(demo):
+    config, crm = demo
+    synchroniser(config, crm, None)
+    # « Validée » dans Salesforce avec un texte que le contrôle refuse : le retour dit « Bloquée ».
+    relance_sf(crm, "R-00013").update({"Statut__c": "Validée", "Decision__c": "Approuver",
+                                       "Objet__c": "x", "Texte__c": "Montant : 1,00 €"})
+    synchroniser(config, crm, None)
+    fiche = relance_sf(crm, "R-00013")
+    assert fiche["Statut__c"] == "Bloquée par le contrôle" and fiche["Raison_Controle__c"]
+    assert fiche["Decision__c"] is None

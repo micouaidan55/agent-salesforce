@@ -10,7 +10,7 @@ from agent_salesforce import espace
 from agent_salesforce.config import DEPOT, Config
 from agent_salesforce.crm import ORDRE_SUPPRESSION, ErreurCrm, SalesforceCrm
 from agent_salesforce.espace import EspaceRefuse
-from agent_salesforce.synchro import synchroniser
+from agent_salesforce.synchro import appliquer_decisions, synchroniser
 
 
 def _parseur() -> argparse.ArgumentParser:
@@ -19,6 +19,8 @@ def _parseur() -> argparse.ArgumentParser:
     sous.add_parser("reinitialiser", help="remet l'espace de démo à zéro (sans toucher à Salesforce)")
     sous.add_parser("synchroniser",
                     help="remet l'espace de démo à zéro, rejoue la matinée et envoie les résultats dans Salesforce")
+    sous.add_parser("appliquer-decisions",
+                    help="applique dans l'espace de démo les décisions prises dans Salesforce (rien n'est envoyé)")
     n = sous.add_parser("nettoyer-salesforce", help="supprime les fiches créées par le pont dans Salesforce")
     n.add_argument("--oui", action="store_true", help="confirme la suppression")
     return p
@@ -38,6 +40,10 @@ def _executer(args: argparse.Namespace, config: Config) -> int:
         return 0
     if args.commande == "synchroniser":
         rapport = synchroniser(config, SalesforceCrm.depuis_cli(config.alias_org), _api())
+        print(rapport.texte())
+        return 1 if rapport.erreurs else 0
+    if args.commande == "appliquer-decisions":
+        rapport = appliquer_decisions(config, SalesforceCrm.depuis_cli(config.alias_org))
         print(rapport.texte())
         return 1 if rapport.erreurs else 0
     if not args.oui:
