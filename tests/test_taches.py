@@ -163,6 +163,7 @@ def test_deux_demandes_jamais_en_meme_temps(demo):
     config, _ = demo
     crms = []
     liberer = threading.Event()
+    premiere_commencee = threading.Event()
     verrou = threading.Lock()
     etat = {"en_cours": 0, "max": 0, "commencees": 0}
 
@@ -171,6 +172,7 @@ def test_deux_demandes_jamais_en_meme_temps(demo):
             etat["en_cours"] += 1
             etat["commencees"] += 1
             etat["max"] = max(etat["max"], etat["en_cours"])
+        premiere_commencee.set()
         liberer.wait(5)
         time.sleep(0.05)
         with verrou:
@@ -186,8 +188,9 @@ def test_deux_demandes_jamais_en_meme_temps(demo):
     fil.demarrer()  # un second démarrage ne crée pas de second fil
     assert fil.soumettre(Demande("a0B000000000001", "synchroniser", None))
     assert fil.soumettre(Demande("a0B000000000002", "appliquer_decisions", None))
-    time.sleep(0.3)
-    assert etat["commencees"] == 1  # la seconde attend la fin de la première
+    assert premiere_commencee.wait(5)
+    assert etat["commencees"] == 1  # la première est bloquée sur `liberer` : la seconde attend dans la file
+    assert fil.file.qsize() == 1
     liberer.set()
     fin = time.monotonic() + 5
     while fil.traitees < 2 and time.monotonic() < fin:

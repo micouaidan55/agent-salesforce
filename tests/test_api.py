@@ -93,10 +93,14 @@ def test_action_inconnue_422(client, app):
 def test_compte_exige_422(client, app, action):
     assert poster(client, corps(action=action)).status_code == 422
     for mauvais in ("hotel des canuts", "client:", "client:Hôtel", "client:x'; DROP", "client:a  b",
-                    "client: a", "client:" + "a" * 81):
+                    "client: a", "client:a ", "client:a\tb", "client:a\nb", "client:" + "a" * 81, 42):
         assert poster(client, corps(action=action, compte=mauvais)).status_code == 422, mauvais
     assert app.state.fil.file.qsize() == 0
     assert poster(client, corps(action=action, compte="client:hotel des canuts")).status_code == 202
+    # tout ce que client_key d'agent-relances peut produire est accepté
+    for i, bon in enumerate(("client:l'atelier", "client:imprimerie dupont & fils", "client:bureau+ sarl",
+                             "client:s.a.r.l. x", "client:œuvre", "client:" + "a" * 80)):
+        assert poster(client, corps(demande_id=f"a0B5g00000Ab{i:03d}", action=action, compte=bon)).status_code == 202, bon
 
 
 def test_corps_qui_n_est_pas_du_json_422(client):

@@ -31,9 +31,10 @@ AVEC_COMPTE = ("verifier_factures", "preparer_relance", "lire_reponses")
 
 # Identifiant Salesforce d'une Demande_Agent__c : 15 ou 18 caractères alphanumériques.
 MOTIF_DEMANDE = re.compile(r"^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$")
-# Compte du pont : « client:<clé d'agent-relances> ». La clé est en minuscules sans accents, et peut contenir
-# des espaces simples (« client:hotel des canuts »), jamais en tête, en fin ni doublés.
-MOTIF_COMPTE = re.compile(r"^client:(?=.{1,80}$)[a-z0-9-]+(?: [a-z0-9-]+)*$")
+# Compte du pont : « client:<clé> », où la clé est exactement ce que produit `client_key` d'agent-relances
+# (minuscules, sans accents, espaces simples ; apostrophe, &, +, point… gardés). Jamais interpolée dans une requête.
+PREFIXE_COMPTE = "client:"
+LONGUEUR_CLE_MAX = 80
 
 TERMINEE = "Terminée"
 ERREUR = "Erreur"
@@ -58,7 +59,10 @@ class Demande:
 
 
 def compte_valide(compte: object) -> bool:
-    return isinstance(compte, str) and MOTIF_COMPTE.fullmatch(compte) is not None
+    if not isinstance(compte, str) or not compte.startswith(PREFIXE_COMPTE):
+        return False
+    cle = compte.removeprefix(PREFIXE_COMPTE)
+    return 1 <= len(cle) <= LONGUEUR_CLE_MAX and cle.isprintable() and client_key(cle) == cle
 
 
 # -- les actions -----------------------------------------------------------------------------

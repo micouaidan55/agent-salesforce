@@ -2,6 +2,7 @@
 
 Lancement : `uv run uvicorn agent_salesforce.api:app`. Aucune variable n'est lue au chargement du module :
 `PONT_CLE` est relue à chaque demande, les identifiants Salesforce à chaque travail.
+Un seul travail à la fois n'est garanti que dans un processus : uvicorn doit tourner avec un seul worker.
 """
 
 import hmac
