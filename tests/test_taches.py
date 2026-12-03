@@ -114,6 +114,63 @@ def test_preparer_relance_garde_le_texte_de_l_humain(demo):
     assert crm.fiches[("Relance__c", "R-00013")]["Texte__c"] == "Texte corrigé par l'humain"
 
 
+def _relances_sf(crm):
+    return {cle[1]: champs for cle, champs in crm.fiches.items() if cle[0] == "Relance__c"}
+
+
+def test_preparer_relance_ne_refait_pas_la_journee(demo, monkeypatch):
+    # prepare_today supprime toutes les relances « à valider » de l'espace et les renumérote : rejoué, il
+    # laisserait des Relance__c orphelines et ferait ignorer les décisions des autres clients.
+    config, crm = demo
+    executer("synchroniser", None, config, crm, None)
+    avant = set(_relances_sf(crm))
+    autre = next(ref for ref, champs in _relances_sf(crm).items()
+                 if champs["Statut__c"] == "À valider" and champs["Compte__r"]["Id_Agent__c"] != CANUTS)
+
+    def interdit(*a, **k):
+        raise AssertionError("la journée est déjà préparée : prepare_today ne doit pas être rappelé")
+
+    monkeypatch.setattr(taches.sources, "preparer_relances", interdit)
+    rapport = executer("preparer_relance", CANUTS, config, crm, None)
+    assert rapport.statut == "Terminée", rapport.message
+    assert rapport.message == "R-00013 : À valider" and rapport.cout_usd == 0
+    assert set(_relances_sf(crm)) == avant
+    envoyees = {f.id_externe for f in crm.envoyes if f.objet == "Relance__c"}
+    assert envoyees <= avant
+    # la décision prise sur la relance d'un autre client est toujours appliquée
+    _relances_sf(crm)[autre].update({"Decision__c": "Approuver", "Statut__c": "Décision enregistrée"})
+    rapport = executer("appliquer_decisions", None, config, crm, None)
+    assert rapport.statut == "Terminée", rapport.message
+    assert f"{autre} : Validée" in rapport.message and "introuvable" not in rapport.message
+    assert _relances_sf(crm)[autre]["Statut__c"] == "Validée"
+
+
+def test_preparer_relance_espace_reconstruit_sans_seconde_preparation(demo, monkeypatch):
+    config, crm = demo
+    appels = []
+    preparer = taches.sources.preparer_relances
+    monkeypatch.setattr(taches.sources, "preparer_relances", lambda *a: appels.append(1) or preparer(*a))
+    rapport = executer("preparer_relance", CANUTS, config, crm, None)
+    assert rapport.statut == "Terminée", rapport.message
+    assert rapport.message == f"{taches.ESPACE_RECONSTRUIT}\nR-00013 : À valider"
+    assert len(appels) == 1  # celle de la matinée rejouée, pas une seconde pour ce client
+    assert ("Relance__c", "R-00013") in crm.fiches and ("Relance__c", "R-00018") not in crm.fiches
+
+
+def test_lire_reponses_deux_fois_ne_relit_rien(demo, monkeypatch):
+    # process_replies ne lit que les emails dont le message_id est inconnu : un second passage ne rappelle
+    # pas Claude et ne recrée aucune réponse.
+    config, crm = demo
+    executer("synchroniser", None, config, crm, None)
+    avant = {cle for cle in crm.fiches if cle[0] == "Reponse_Client__c"}
+    appels = []
+    monkeypatch.setattr(process, "read_reply", lambda *a, **k: appels.append(1) or lecteur_de_demo(*a, **k))
+    rapport = executer("lire_reponses", CANUTS, config, crm, None)
+    assert rapport.statut == "Terminée" and rapport.cout_usd == 0
+    assert not appels
+    assert {cle for cle in crm.fiches if cle[0] == "Reponse_Client__c"} == avant
+
+
 def test_appliquer_decisions(demo):
     config, crm = demo
     executer("synchroniser", None, config, crm, None)

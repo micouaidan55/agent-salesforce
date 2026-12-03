@@ -704,13 +704,14 @@ def test_classes_agent_pont():
     assert "implements Queueable, Database.AllowsCallouts" in appel
     assert "callout:Pont_Agents/taches" in appel
     assert "120000" in appel
+    assert "Statut__c = 'En attente' FOR UPDATE" in appel.split("private void clore(")[1]
     assert ("L'agent n'a pas répondu (le service se réveille peut-être) : réessayez dans une minute."
             in appel.replace("\\'", "'"))
     tests = (classes / "AgentPont_Test.cls").read_text(encoding="utf-8")
     for nom in ("demander_cree_une_demande_en_attente", "appel_202_laisse_la_demande_au_pont",
                 "appel_500_passe_en_erreur", "exception_passe_en_erreur",
                 "compte_sans_id_agent_erreur_sans_appel", "action_inconnue_refusee",
-                "dernieres_rend_cinq_au_plus"):
+                "dernieres_rend_cinq_au_plus", "delai_depasse_n_ecrase_pas_une_demande_terminee"):
         assert f"static void {nom}(" in tests, nom
 
 
@@ -726,6 +727,11 @@ def test_composant_agents_atelier():
     assert "this.deconnecte = true" in js and "this.deconnecte = false" in js
     assert "if (this.deconnecte)" in js.split("ajusterMinuteur() {")[1]
     assert 'aria-live="polite"' in html
+    # « se réveille » seulement tant qu'une demande est « En attente » ; « En cours » : l'agent travaille
+    assert "<template if:true={seReveille}>\n                    <p class=\"slds-text-color_weak\">L'agent se réveille" in html
+    assert "<template if:true={travaille}>\n                    <p class=\"slds-text-color_weak\">L'agent travaille…</p>" in html
+    assert "d.Statut__c === 'En attente'" in js.split("get seReveille()")[1].split("}")[0]
+    assert "!this.seReveille" in js.split("get travaille()")[1].split("}")[0]
     for libelle in ("Vérifier les factures", "Préparer la relance", "Lire les réponses",
                     "L'agent se réveille (jusqu'à une minute), puis travaille."):
         assert libelle.replace("'", "&#39;") in html + js or libelle in html + js, libelle

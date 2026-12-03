@@ -136,6 +136,30 @@ private class AgentPont_Test {
         System.assertEquals(ECHEC + ' (Read timed out)', apres.Message__c);
     }
 
+    // Le pont a reçu la demande et l'a déjà terminée, mais sa réponse arrive après le délai.
+    private class PontLentMaisFini implements HttpCalloutMock {
+        public HttpResponse respond(HttpRequest requete) {
+            Map<String, Object> corps = (Map<String, Object>) JSON.deserializeUntyped(requete.getBody());
+            update new Demande_Agent__c(Id = (Id) corps.get('demande_id'), Statut__c = 'Terminée',
+                Message__c = 'Fait par le pont.');
+            throw new CalloutException('Read timed out');
+        }
+    }
+
+    @IsTest
+    static void delai_depasse_n_ecrase_pas_une_demande_terminee() {
+        Account a = compte('client:hotel des canuts');
+        Test.setMock(HttpCalloutMock.class, new PontLentMaisFini());
+
+        Test.startTest();
+        Id demandeId = AgentPont.lancer(a.Id, 'preparer_relance');
+        Test.stopTest();
+
+        Demande_Agent__c apres = relire(demandeId);
+        System.assertEquals('Terminée', apres.Statut__c, 'La suite écrite par le pont est gardée');
+        System.assertEquals('Fait par le pont.', apres.Message__c);
+    }
+
     @IsTest
     static void compte_sans_id_agent_erreur_sans_appel() {
         Account a = compte(null);

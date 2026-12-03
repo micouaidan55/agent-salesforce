@@ -140,7 +140,12 @@ Pour que le bouton de Salesforce joigne le pont, il faut l'héberger. Le fichier
 3. **Saisir la même clé dans Salesforce.** Setup › Identifiants nommés › onglet *Identifiants externes* › **Pont Agents** › principal **Pont**. Ajouter un paramètre d'authentification nommé exactement `Cle`, avec la même valeur que `PONT_CLE`. Ce paramètre n'est pas dans les métadonnées du dépôt : sans lui, le pont répond `401`. Vérifier aussi que l'URL de l'identifiant nommé **Pont Agents** est celle du service Render.
 4. **S'attribuer l'ensemble d'autorisations** `Pont_Agents`, si ce n'est pas déjà fait (voir « Installer »).
 
-Pour vérifier : `https://<service>.onrender.com/sante` doit répondre `{"ok":true}`. Une demande sans clé doit recevoir `401`. La première demande après une pause de l'offre gratuite peut prendre jusqu'à une minute : le service se réveille. L'espace de travail est dans `/tmp` : il est reconstruit à chaque redémarrage, et les décisions déjà prises dans Salesforce ne bougent pas.
+Pour vérifier : `https://<service>.onrender.com/sante` doit répondre `"ok": true`, avec `true` pour chacune des cinq variables (la page dit seulement si elles sont présentes, jamais leur valeur). Une demande sans clé doit recevoir `401`. La première demande après une pause de l'offre gratuite peut prendre jusqu'à une minute : le service se réveille. L'espace de travail est dans `/tmp` : il est reconstruit à chaque redémarrage, et les décisions déjà prises dans Salesforce ne bougent pas.
+
+### Dépannage
+
+- **La demande reste « En attente ».** Le pont l'a reçue mais n'a pas pu écrire dans Salesforce. Ouvrir `https://<service>.onrender.com/sante` : chaque variable doit valoir `true`. Lire ensuite le journal du service sur Render (onglet *Logs*). Vérifier `SF_DOMAINE` (l'adresse `https://….my.salesforce.com` de l'organisation), `SF_CLIENT_ID` et `SF_CLIENT_SECRET`, puis l'utilisateur d'exécution du flux *Client Credentials* : il doit avoir l'ensemble d'autorisations `Pont_Agents`. Si `SF_CLIENT_ID` est saisi sans `SF_DOMAINE` ou sans `SF_CLIENT_SECRET`, le pont refuse la demande (`503`, « Pont mal configuré. ») et Salesforce la passe en « Erreur ».
+- **La demande passe en « Erreur » avec le code 401.** La valeur du paramètre `Cle` dans Salesforce doit être exactement celle de `PONT_CLE` sur Render, sans espace en trop ni caractère oublié.
 
 ## Utiliser
 
@@ -156,7 +161,7 @@ uv run agent-salesforce reinitialiser         # remet l'espace de démo local à
 ## Tests
 
 ```bash
-uv run pytest -q                  # 205 tests, sans clé d'API ni organisation Salesforce
+uv run pytest -q                  # 329 tests, sans clé d'API ni organisation Salesforce
 uv run pytest -m salesforce -q    # 3 tests d'intégration sur la vraie organisation (elle est nettoyée avant et après : les décisions prises dans Salesforce sont donc supprimées, elles ne seront pas rejouées)
 ```
 

@@ -98,9 +98,18 @@ def _verifier_factures(cle: str, config: Config, crm: Crm, api) -> tuple[str, fl
 
 
 def _preparer_relance(cle: str, config: Config, crm: Crm, api) -> tuple[str, float, bool]:
-    """`prepare_today` prépare pour tous les clients ; seules les fiches de ce client partent dans Salesforce."""
+    """Seules les fiches de ce client partent dans Salesforce.
+
+    `prepare_today` prépare pour tous les clients et commence par supprimer toutes les relances « à valider »
+    de l'espace pour les recréer sous de nouveaux numéros : rejoué, il laisserait dans Salesforce des relances
+    orphelines et ferait ignorer les décisions déjà prises sur les autres clients. Il n'est donc appelé que si
+    rien n'a encore été préparé ce jour-là ; sinon, les relances sont relues telles quelles (0 $).
+    """
     chemins = chemins_de(config)
-    relances, _, cout = sources.preparer_relances(chemins, config.date, api)
+    relances = sources.lire_relances(chemins)
+    cout = 0.0
+    if not any(r.prepared_on == config.date for r in relances):
+        relances, _, cout = sources.preparer_relances(chemins, config.date, api)
     du_client = [r for r in relances if r.client_key == cle]
     client = next((c for c in sources.lire_clients(chemins) if c.key == cle), None)
     fiches: list[Fiche] = []

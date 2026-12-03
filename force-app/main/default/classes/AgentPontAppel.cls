@@ -84,7 +84,14 @@ public with sharing class AgentPontAppel implements Queueable, Database.AllowsCa
         }
     }
 
+    // Comme le Finalizer : seule une demande encore « En attente » est close. Après un délai dépassé, le pont
+    // a pu recevoir la demande et déjà écrire « En cours » ou « Terminée » : on n'écrase jamais sa suite.
     private void clore(String message) {
+        List<Demande_Agent__c> encore = [SELECT Id FROM Demande_Agent__c
+                                         WHERE Id = :demandeId AND Statut__c = 'En attente' FOR UPDATE];
+        if (encore.isEmpty()) {
+            return;
+        }
         update new Demande_Agent__c(Id = demandeId, Statut__c = 'Erreur', Message__c = message.left(MESSAGE_MAX));
     }
 }

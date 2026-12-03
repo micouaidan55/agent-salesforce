@@ -26,6 +26,9 @@ ORDRE_SUPPRESSION = (
 ENTETE_DOUBLONS = {"Sforce-Duplicate-Rule-Header": "allowSave=true"}
 
 COMMANDE_CONNEXION = "sf org login web --alias atelier-lumiere"
+EXPIRATION_CLI = f"La session Salesforce a expiré. Reconnectez-vous avec : {COMMANDE_CONNEXION}"
+# Sur Render, un jeton neuf est demandé à chaque demande : rien à faire pour l'utilisateur.
+EXPIRATION_IDENTIFIANTS = "La session Salesforce a expiré : la prochaine demande se reconnectera."
 CONNEXION_REFUSEE = "Connexion à Salesforce refusée : vérifiez SF_CLIENT_ID et SF_CLIENT_SECRET."
 
 
@@ -97,9 +100,10 @@ def _echappe(valeur: str) -> str:
 
 
 class SalesforceCrm:
-    def __init__(self, sf: Salesforce):
+    def __init__(self, sf: Salesforce, message_expiration: str = EXPIRATION_CLI):
         self.sf = sf
         self.appels = 0
+        self.message_expiration = message_expiration
 
     @classmethod
     def depuis_cli(cls, alias: str) -> "SalesforceCrm":
@@ -162,7 +166,7 @@ class SalesforceCrm:
         if not (isinstance(jeton, str) and jeton and isinstance(instance, str) and instance):
             raise ErreurCrm(CONNEXION_REFUSEE)
         try:
-            return cls(Salesforce(instance_url=instance, session_id=jeton))
+            return cls(Salesforce(instance_url=instance, session_id=jeton), EXPIRATION_IDENTIFIANTS)
         except SalesforceError:
             raise ErreurCrm(CONNEXION_REFUSEE) from None
 
@@ -186,10 +190,7 @@ class SalesforceCrm:
                 return self._envoyer_tache(fiche)
             return self._envoyer_upsert(fiche)
         except SalesforceExpiredSession as e:
-            raise ErreurCrm(
-                "La session Salesforce a expiré. Reconnectez-vous avec : "
-                f"{COMMANDE_CONNEXION}"
-            ) from e
+            raise ErreurCrm(self.message_expiration) from e
         except SalesforceError as e:
             return ResultatEnvoi(fiche.id_externe, ok=False, erreur=str(e))
 
@@ -239,10 +240,7 @@ class SalesforceCrm:
         try:
             getattr(self.sf, objet).update(id_sf, champs)
         except SalesforceExpiredSession as e:
-            raise ErreurCrm(
-                "La session Salesforce a expiré. Reconnectez-vous avec : "
-                f"{COMMANDE_CONNEXION}"
-            ) from e
+            raise ErreurCrm(self.message_expiration) from e
         except SalesforceError as e:
             return ResultatEnvoi(id_sf, ok=False, erreur=str(e))
         return ResultatEnvoi(id_sf, ok=True)
@@ -301,10 +299,7 @@ class SalesforceCrm:
                     getattr(self.sf, objet).delete(enregistrement["Id"])
                     nombre += 1
                 except SalesforceExpiredSession as e:
-                    raise ErreurCrm(
-                        "La session Salesforce a expiré. Reconnectez-vous avec : "
-                        f"{COMMANDE_CONNEXION}"
-                    ) from e
+                    raise ErreurCrm(self.message_expiration) from e
                 except SalesforceError as e:
                     if not _deja_supprimee(e):
                         echecs[objet] = echecs.get(objet, 0) + 1

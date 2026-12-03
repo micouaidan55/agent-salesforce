@@ -60,8 +60,19 @@ export default class AgentsAtelier extends LightningElement {
         }));
     }
 
+    // Une demande encore ouverte : le suivi automatique continue.
     get enAttente() {
         return this.demandes.some((d) => OUVERTS.includes(d.Statut__c));
+    }
+
+    // Le pont n'a pas encore pris la demande : Render se réveille peut-être.
+    get seReveille() {
+        return this.demandes.some((d) => d.Statut__c === 'En attente');
+    }
+
+    // Le pont a écrit « En cours » : il travaille déjà.
+    get travaille() {
+        return !this.seReveille && this.demandes.some((d) => d.Statut__c === 'En cours');
     }
 
     get vide() {

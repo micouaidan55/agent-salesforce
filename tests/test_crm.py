@@ -274,6 +274,23 @@ def test_identifiants_client_credentials(monkeypatch):
     assert crm.appels == 0
 
 
+def test_session_expiree_sur_render_sans_commande_sf(monkeypatch):
+    # Construit par client credentials (Render) : pas de « sf org login web » dans Message__c.
+    monkeypatch.setattr(module_crm.requests, "post", MagicMock(return_value=_reponse_http(200, {
+        "access_token": "jeton-session", "instance_url": "https://x.my.salesforce.com"})))
+    sf = MagicMock()
+    monkeypatch.setattr(module_crm, "Salesforce", MagicMock(return_value=sf))
+    crm = SalesforceCrm.depuis_identifiants("https://x.my.salesforce.com", "id-client", SECRET)
+    sf.Demande_Agent__c.update.side_effect = SalesforceExpiredSession("url", 401, "Demande_Agent__c", "expirée")
+    with pytest.raises(ErreurCrm) as e:
+        crm.mettre_a_jour("Demande_Agent__c", "a0B000000000001", {})
+    assert str(e.value) == "La session Salesforce a expiré : la prochaine demande se reconnectera."
+    sf.restful.side_effect = SalesforceExpiredSession("url", 401, "Lead", "expirée")
+    with pytest.raises(ErreurCrm, match="la prochaine demande se reconnectera") as e:
+        crm.envoyer(Fiche("Lead", "lead:1", {}))
+    assert "sf org login" not in str(e.value)
+
+
 @pytest.mark.parametrize("code, corps", [
     (400, {"error": "invalid_client", "error_description": "detail-secret-du-serveur " + SECRET}),
     (200, {"error_description": "detail-secret-du-serveur"}),

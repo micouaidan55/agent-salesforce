@@ -28,6 +28,8 @@ def config(tmp_path):
 
 @pytest.fixture
 def app(config, faux, monkeypatch):
+    for nom in ("SF_DOMAINE", "SF_CLIENT_ID", "SF_CLIENT_SECRET", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(nom, raising=False)
     monkeypatch.setenv("PONT_CLE", CLE)
     return creer_app(config, fabrique_crm=lambda c: faux, fabrique_api=lambda: None, demarrer_fil=False)
 
@@ -49,7 +51,50 @@ def corps(**kw):
 def test_sante_sans_cle(client, monkeypatch):
     monkeypatch.delenv("PONT_CLE")
     reponse = client.get("/sante")
-    assert reponse.status_code == 200 and reponse.json() == {"ok": True}
+    assert reponse.status_code == 200
+    assert reponse.json() == {"ok": True, "variables": {
+        "PONT_CLE": False, "SF_DOMAINE": False, "SF_CLIENT_ID": False, "SF_CLIENT_SECRET": False,
+        "ANTHROPIC_API_KEY": False}}
+
+
+def test_sante_dit_present_sans_jamais_donner_la_valeur(client, monkeypatch):
+    valeurs = {"SF_DOMAINE": "https://domaine-secret.my.salesforce.com", "SF_CLIENT_ID": "id-client-secret",
+               "SF_CLIENT_SECRET": "secret-client-secret", "ANTHROPIC_API_KEY": "sk-ant-secret"}
+    for nom, valeur in valeurs.items():
+        monkeypatch.setenv(nom, valeur)
+    monkeypatch.setenv("SF_DOMAINE", "   ")  # vide une fois nettoyée : absente
+    reponse = client.get("/sante")
+    assert reponse.json() == {"ok": True, "variables": {
+        "PONT_CLE": True, "SF_DOMAINE": False, "SF_CLIENT_ID": True, "SF_CLIENT_SECRET": True,
+        "ANTHROPIC_API_KEY": True}}
+    for valeur in (CLE, *valeurs.values()):
+        assert valeur not in reponse.text
+
+
+@pytest.mark.parametrize("manque", ["SF_DOMAINE", "SF_CLIENT_SECRET"])
+def test_pont_mal_configure_503(client, app, monkeypatch, manque):
+    monkeypatch.setenv("SF_DOMAINE", "https://x.my.salesforce.com")
+    monkeypatch.setenv("SF_CLIENT_ID", "id-client")
+    monkeypatch.setenv("SF_CLIENT_SECRET", "secret")
+    assert poster(client, corps()).status_code == 202
+    monkeypatch.setenv(manque, " ")
+    reponse = poster(client, corps(demande_id="a0B5g00000AbCdF"))
+    assert reponse.status_code == 503 and reponse.json() == {"detail": "Pont mal configuré."}
+    # la clé reste vérifiée d'abord : sans elle, rien n'est dit de la configuration
+    assert poster(client, corps(), cle="mauvaise").status_code == 401
+    assert app.state.fil.file.qsize() == 1
+
+
+def test_mode_cli_sans_sf_client_id_accepte(client, monkeypatch):
+    # En local, sans SF_CLIENT_ID, c'est la Salesforce CLI qui sert : SF_DOMAINE n'est pas exigé.
+    assert poster(client, corps()).status_code == 202
+
+
+def test_cle_recue_avec_espaces_acceptee(client):
+    assert poster(client, corps(), cle=f"  {CLE} ").status_code == 202
+    # le serveur HTTP retire souvent déjà ces espaces : la fonction les retire de toute façon
+    assert module_api._cle_correcte(f" {CLE}\t ", CLE)
+    assert not module_api._cle_correcte(f"{CLE}x", CLE) and not module_api._cle_correcte(None, CLE)
 
 
 def test_sans_pont_cle_503(client, app, monkeypatch):
