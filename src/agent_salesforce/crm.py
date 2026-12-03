@@ -5,12 +5,15 @@ import subprocess
 from dataclasses import dataclass
 from typing import Protocol
 
+import requests
 from simple_salesforce import Salesforce
 from simple_salesforce.exceptions import (
     SalesforceError,
     SalesforceExpiredSession,
     SalesforceResourceNotFound,
 )
+
+from agent_salesforce.config import Config, identifiants_salesforce
 
 CHAMP_EXTERNE = "Id_Agent__c"
 
@@ -23,6 +26,7 @@ ORDRE_SUPPRESSION = (
 ENTETE_DOUBLONS = {"Sforce-Duplicate-Rule-Header": "allowSave=true"}
 
 COMMANDE_CONNEXION = "sf org login web --alias atelier-lumiere"
+CONNEXION_REFUSEE = "Connexion à Salesforce refusée : vérifiez SF_CLIENT_ID et SF_CLIENT_SECRET."
 
 
 class ErreurCrm(Exception):
@@ -79,6 +83,8 @@ class Crm(Protocol):
 
     def supprimer_fiches_du_pont(self) -> dict[str, int]: ...
 
+    def mettre_a_jour(self, objet: str, id_sf: str, champs: dict) -> ResultatEnvoi: ...
+
 
 def _deja_supprimee(e: SalesforceError) -> bool:
     """Seule erreur de suppression sans gravité : la fiche est déjà partie (en cascade avec son compte)."""
@@ -134,6 +140,31 @@ class SalesforceCrm:
             return cls(Salesforce(instance_url=url, session_id=jeton))
         except SalesforceError as e:
             raise ErreurCrm(f"Connexion à Salesforce impossible : {e}") from e
+
+    @classmethod
+    def depuis_identifiants(cls, domaine: str, client_id: str, client_secret: str) -> "SalesforceCrm":
+        """Flux OAuth « client credentials » d'une application cliente externe (sur Render, sans `sf`).
+
+        Ni la réponse de Salesforce ni les identifiants n'apparaissent jamais dans un message.
+        """
+        url = f"{domaine.rstrip('/')}/services/oauth2/token"
+        try:
+            reponse = requests.post(url, data={
+                "grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret,
+            }, timeout=30)
+        except requests.RequestException as e:
+            raise ErreurCrm(f"Salesforce injoignable ({type(e).__name__}) : réessayez dans une minute.") from None
+        try:
+            corps = reponse.json() if reponse.status_code == 200 else {}
+            jeton, instance = corps["access_token"], corps["instance_url"]
+        except (ValueError, KeyError, TypeError):
+            raise ErreurCrm(CONNEXION_REFUSEE) from None
+        if not (isinstance(jeton, str) and jeton and isinstance(instance, str) and instance):
+            raise ErreurCrm(CONNEXION_REFUSEE)
+        try:
+            return cls(Salesforce(instance_url=instance, session_id=jeton))
+        except SalesforceError:
+            raise ErreurCrm(CONNEXION_REFUSEE) from None
 
     # -- requêtes comptées ------------------------------------------------
 
@@ -201,6 +232,20 @@ class SalesforceCrm:
             return ResultatEnvoi(fiche.id_externe, ok=True, cree=True)
         self.sf.Task.update(existante, champs, headers=ENTETE_DOUBLONS)
         return ResultatEnvoi(fiche.id_externe, ok=True, cree=False)
+
+    def mettre_a_jour(self, objet: str, id_sf: str, champs: dict) -> ResultatEnvoi:
+        """Mise à jour par identifiant Salesforce (une `Demande_Agent__c`, par exemple)."""
+        self.appels += 1
+        try:
+            getattr(self.sf, objet).update(id_sf, champs)
+        except SalesforceExpiredSession as e:
+            raise ErreurCrm(
+                "La session Salesforce a expiré. Reconnectez-vous avec : "
+                f"{COMMANDE_CONNEXION}"
+            ) from e
+        except SalesforceError as e:
+            return ResultatEnvoi(id_sf, ok=False, erreur=str(e))
+        return ResultatEnvoi(id_sf, ok=True)
 
     # -- lecture des décisions --------------------------------------------
 
@@ -273,3 +318,13 @@ class SalesforceCrm:
                 + "."
             )
         return supprimees
+
+
+def crm_depuis_env(config: Config) -> SalesforceCrm:
+    """Sur Render (`SF_CLIENT_ID` défini) : client credentials ; en local : la Salesforce CLI."""
+    identifiants = identifiants_salesforce()
+    if identifiants is None:
+        return SalesforceCrm.depuis_cli(config.alias_org)
+    if not identifiants.domaine:
+        raise ErreurCrm("SF_DOMAINE manquant : l'adresse de l'organisation (https://….my.salesforce.com).")
+    return SalesforceCrm.depuis_identifiants(identifiants.domaine, identifiants.client_id, identifiants.client_secret)

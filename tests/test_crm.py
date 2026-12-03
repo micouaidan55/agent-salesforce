@@ -243,3 +243,119 @@ def test_reponses_du_pont_lues_dans_salesforce():
     assert isinstance(etats[0].mensualites, int)
     assert etats[1] == module_crm.EtatReponse("reponse:<b@x>", "", None, None, None, "x")
     assert crm.appels == 1
+
+
+# -- étape C : connexion sur Render, mise à jour d'une demande ------------------------------------
+
+SECRET = "secret-tres-prive"
+
+
+def _reponse_http(code, corps):
+    reponse = MagicMock()
+    reponse.status_code = code
+    reponse.json.return_value = corps
+    reponse.text = json.dumps(corps)
+    return reponse
+
+
+def test_identifiants_client_credentials(monkeypatch):
+    post = MagicMock(return_value=_reponse_http(200, {
+        "access_token": "jeton-session", "instance_url": "https://x.my.salesforce.com"}))
+    monkeypatch.setattr(module_crm.requests, "post", post)
+    faux = MagicMock()
+    monkeypatch.setattr(module_crm, "Salesforce", faux)
+    crm = SalesforceCrm.depuis_identifiants("https://x.my.salesforce.com/", "id-client", SECRET)
+    post.assert_called_once_with(
+        "https://x.my.salesforce.com/services/oauth2/token",
+        data={"grant_type": "client_credentials", "client_id": "id-client", "client_secret": SECRET},
+        timeout=30,
+    )
+    faux.assert_called_once_with(instance_url="https://x.my.salesforce.com", session_id="jeton-session")
+    assert crm.appels == 0
+
+
+@pytest.mark.parametrize("code, corps", [
+    (400, {"error": "invalid_client", "error_description": "detail-secret-du-serveur " + SECRET}),
+    (200, {"error_description": "detail-secret-du-serveur"}),
+])
+def test_identifiants_refuses_sans_detail(monkeypatch, code, corps):
+    monkeypatch.setattr(module_crm.requests, "post", MagicMock(return_value=_reponse_http(code, corps)))
+    with pytest.raises(ErreurCrm) as e:
+        SalesforceCrm.depuis_identifiants("https://x.my.salesforce.com", "id-client", SECRET)
+    assert str(e.value) == "Connexion à Salesforce refusée : vérifiez SF_CLIENT_ID et SF_CLIENT_SECRET."
+    assert e.value.__cause__ is None and e.value.__suppress_context__
+    assert "detail-secret" not in str(e.value) and SECRET not in str(e.value)
+
+
+def test_identifiants_salesforce_injoignable(monkeypatch):
+    def coupe(*a, **k):
+        raise module_crm.requests.ConnectionError("https://x/?client_secret=" + SECRET)
+
+    monkeypatch.setattr(module_crm.requests, "post", coupe)
+    with pytest.raises(ErreurCrm) as e:
+        SalesforceCrm.depuis_identifiants("https://x.my.salesforce.com", "id-client", SECRET)
+    assert SECRET not in str(e.value) and "injoignable" in str(e.value)
+
+
+def _config():
+    from agent_salesforce.config import Config
+    return Config.depuis_env()
+
+
+def test_crm_depuis_env_choisit_cli_sans_client_id(monkeypatch):
+    monkeypatch.delenv("SF_CLIENT_ID", raising=False)
+    cli = MagicMock(return_value="crm-cli")
+    identifiants = MagicMock()
+    monkeypatch.setattr(SalesforceCrm, "depuis_cli", cli)
+    monkeypatch.setattr(SalesforceCrm, "depuis_identifiants", identifiants)
+    assert module_crm.crm_depuis_env(_config()) == "crm-cli"
+    cli.assert_called_once_with(_config().alias_org)
+    identifiants.assert_not_called()
+
+
+def test_crm_depuis_env_choisit_les_identifiants(monkeypatch):
+    monkeypatch.setenv("SF_CLIENT_ID", "id-client")
+    monkeypatch.setenv("SF_CLIENT_SECRET", SECRET)
+    monkeypatch.setenv("SF_DOMAINE", "https://x.my.salesforce.com")
+    identifiants = MagicMock(return_value="crm-id")
+    monkeypatch.setattr(SalesforceCrm, "depuis_identifiants", identifiants)
+    assert module_crm.crm_depuis_env(_config()) == "crm-id"
+    identifiants.assert_called_once_with("https://x.my.salesforce.com", "id-client", SECRET)
+
+
+def test_crm_depuis_env_sans_domaine(monkeypatch):
+    monkeypatch.setenv("SF_CLIENT_ID", "id-client")
+    monkeypatch.setenv("SF_CLIENT_SECRET", SECRET)
+    monkeypatch.delenv("SF_DOMAINE", raising=False)
+    with pytest.raises(ErreurCrm, match="SF_DOMAINE"):
+        module_crm.crm_depuis_env(_config())
+
+
+def test_identifiants_jamais_affiches(monkeypatch):
+    from agent_salesforce.config import identifiants_salesforce
+    monkeypatch.setenv("SF_CLIENT_ID", "id-client")
+    monkeypatch.setenv("SF_CLIENT_SECRET", SECRET)
+    monkeypatch.setenv("SF_DOMAINE", "https://x.my.salesforce.com")
+    assert SECRET not in repr(identifiants_salesforce())
+
+
+def test_mettre_a_jour():
+    crm, sf = un_crm()
+    resultat = crm.mettre_a_jour("Demande_Agent__c", "a0B000000000001", {"Statut__c": "En cours"})
+    sf.Demande_Agent__c.update.assert_called_once_with("a0B000000000001", {"Statut__c": "En cours"})
+    assert resultat.ok and resultat.id_externe == "a0B000000000001"
+    assert crm.appels == 1
+
+
+def test_mettre_a_jour_refusee():
+    crm, sf = un_crm()
+    sf.Demande_Agent__c.update.side_effect = SalesforceResourceNotFound("url", 404, "Demande_Agent__c", "absente")
+    resultat = crm.mettre_a_jour("Demande_Agent__c", "a0B000000000001", {})
+    assert not resultat.ok and "absente" in resultat.erreur
+
+
+def test_mettre_a_jour_session_expiree():
+    crm, sf = un_crm()
+    sf.Demande_Agent__c.update.side_effect = SalesforceExpiredSession("url", 401, "Demande_Agent__c", "expirée")
+    with pytest.raises(ErreurCrm):
+        crm.mettre_a_jour("Demande_Agent__c", "a0B000000000001", {})

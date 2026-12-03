@@ -41,6 +41,8 @@ CHAMPS = [
     ("Relance__c", "Date_Preparation__c", "Date"),
     ("Case", "Date_Reception__c", "DateTime"),
     ("Opportunity", "Date_Reception__c", "DateTime"),
+    ("Facture__c", "Anomalies__c", "LongTextArea"),
+    ("Facture__c", "Verifiee_Le__c", "Date"),
 ]
 
 NOUVEAUX_CHAMPS = [
@@ -48,6 +50,7 @@ NOUVEAUX_CHAMPS = [
     ("Relance__c", "Raison_Annulation__c"), ("Relance__c", "Raison_Controle__c"),
     ("Relance__c", "Date_Preparation__c"),
     ("Case", "Date_Reception__c"), ("Opportunity", "Date_Reception__c"),
+    ("Facture__c", "Anomalies__c"), ("Facture__c", "Verifiee_Le__c"),
 ]
 RACINE = OBJETS.parents[3]
 DEFAUT = RACINE / "force-app/main/default"
@@ -559,3 +562,11 @@ def test_accord_telephone_conserve_mensualites_et_motif():
               for a in accord.findall("m:assignmentItems", NS)}
     assert posees["varMensualites"] == "Reponse.Mensualites__c"
     assert posees["varMotif"] == "Reponse.Motif_Derogation__c"
+
+
+def test_verification_des_factures():
+    anomalies = champ("Facture__c", "Anomalies__c")
+    assert valeur(anomalies, "length") == "4000"
+    mise_en_page = ET.parse(DEFAUT / "layouts/Facture__c-Presentation Facture.layout-meta.xml").getroot()
+    champs = [i.findtext("m:field", namespaces=NS) for i in mise_en_page.iter("{%s}layoutItems" % NS["m"])]
+    assert "Anomalies__c" in champs and "Verifiee_Le__c" in champs

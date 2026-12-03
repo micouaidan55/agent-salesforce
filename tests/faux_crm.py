@@ -12,6 +12,7 @@ class FauxCrm:
         self.refuser = set(refuser or ())
         self.appels = 0
         self.envoyes: list[Fiche] = []
+        self.mises_a_jour: list[tuple[str, str, dict]] = []
 
     def _existe(self, objet: str, id_externe: str) -> bool:
         return (objet, id_externe) in self.fiches
@@ -94,6 +95,13 @@ class FauxCrm:
             )
             for cle, c in self.fiches.items() if cle[0] == "Relance__c" and cle[1]
         ]
+
+    def mettre_a_jour(self, objet: str, id_sf: str, champs: dict) -> ResultatEnvoi:
+        self.appels += 1
+        if id_sf in self.refuser:
+            return ResultatEnvoi(id_sf, ok=False, erreur="refusé par Salesforce (simulé)")
+        self.mises_a_jour.append((objet, id_sf, dict(champs)))
+        return ResultatEnvoi(id_sf, ok=True)
 
     def supprimer_fiches_du_pont(self) -> dict[str, int]:
         # Le pont ne possède que les fiches dont l'identifiant externe est renseigné.
