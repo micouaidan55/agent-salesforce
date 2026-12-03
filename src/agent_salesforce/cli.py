@@ -45,7 +45,7 @@ def _executer(args: argparse.Namespace, config: Config) -> int:
     if args.commande == "appliquer-decisions":
         if not (config.espace / PRET).exists():
             raise EspaceRefuse("Lancez d'abord synchroniser.")
-        rapport = appliquer_decisions(config, SalesforceCrm.depuis_cli(config.alias_org))
+        rapport = appliquer_decisions(config, SalesforceCrm.depuis_cli(config.alias_org), _api())
         print(rapport.texte())
         return 1 if rapport.erreurs else 0
     if not args.oui:

@@ -115,6 +115,6 @@ def test_cli_appliquer_decisions_code_1_si_erreurs(capsys, monkeypatch):
     from agent_salesforce.synchro import RapportDecisions
     monkeypatch.setattr(cli.SalesforceCrm, "depuis_cli", lambda alias: CrmEspion())
     monkeypatch.setattr(cli, "appliquer_decisions",
-                        lambda config, crm: RapportDecisions(erreurs=[("R-00013", "refusée")]))
+                        lambda config, crm, api: RapportDecisions(erreurs=[("R-00013", "refusée")]))
     assert cli.main(["appliquer-decisions"]) == 1
     assert "R-00013 : refusée" in capsys.readouterr().out

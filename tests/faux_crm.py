@@ -1,6 +1,6 @@
 """Faux CRM en mémoire : mêmes règles de base que Salesforce, sans réseau."""
 
-from agent_salesforce.crm import ORDRE_SUPPRESSION, EtatRelance, Fiche, ResultatEnvoi
+from agent_salesforce.crm import ORDRE_SUPPRESSION, EtatRelance, EtatReponse, Fiche, ResultatEnvoi
 
 # Relation → objet pointé (Compte__r pointe vers Account).
 RELATIONS = {"Account": "Account", "Contact": "Contact", "Compte__r": "Account", "Relance__r": "Relance__c"}
@@ -39,7 +39,8 @@ class FauxCrm:
             return ResultatEnvoi(fiche.id_externe, ok=False, erreur=manquante)
         cle = (fiche.objet, fiche.id_externe)
         cree = cle not in self.fiches
-        refus = self._regles_relance(cle, fiche) if fiche.objet == "Relance__c" else None
+        regles = {"Relance__c": self._regles_relance, "Reponse_Client__c": self._regles_reponse}.get(fiche.objet)
+        refus = regles(cle, fiche) if regles else None
         if refus:
             return ResultatEnvoi(fiche.id_externe, ok=False, erreur=refus)
         self.envoyes.append(fiche)
@@ -57,6 +58,30 @@ class FauxCrm:
         if apres.get("Decision__c") == "Annuler" and not apres.get("Raison_Annulation__c"):
             return "FIELD_CUSTOM_VALIDATION_EXCEPTION : Raison_Si_Annulation"
         return None
+
+    def _regles_reponse(self, cle, fiche: Fiche) -> str | None:
+        """Les trois règles de validation de Reponse_Client__c, sur les valeurs fusionnées comme dans Salesforce."""
+        avant = self.fiches.get(cle)
+        apres = {**(avant or {}), **fiche.champs}
+        if apres.get("Suspecte__c") and apres.get("Decision__c"):
+            return "FIELD_CUSTOM_VALIDATION_EXCEPTION : Pas_De_Decision_Si_Suspecte"
+        if avant is not None and apres.get("Statut__c") == "Appliquée" and avant.get("Statut__c") != "Appliquée" \
+                and not apres.get("Decision__c"):
+            return "FIELD_CUSTOM_VALIDATION_EXCEPTION : Appliquee_Seulement_Si_Decidee"
+        if (apres.get("Mensualites__c") or 0) > 4 and not apres.get("Motif_Derogation__c"):
+            return "FIELD_CUSTOM_VALIDATION_EXCEPTION : Motif_Si_Derogation"
+        return None
+
+    def reponses_du_pont(self) -> list[EtatReponse]:
+        self.appels += 1
+        return [
+            EtatReponse(
+                id_externe=cle[1], statut=c.get("Statut__c") or "", decision=c.get("Decision__c"),
+                mensualites=c.get("Mensualites__c"), motif_derogation=c.get("Motif_Derogation__c"),
+                raison_controle=c.get("Raison_Controle__c"),
+            )
+            for cle, c in self.fiches.items() if cle[0] == "Reponse_Client__c" and cle[1]
+        ]
 
     def relances_du_pont(self) -> list[EtatRelance]:
         self.appels += 1

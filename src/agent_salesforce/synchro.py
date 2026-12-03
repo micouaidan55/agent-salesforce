@@ -18,9 +18,13 @@ from agent_salesforce.correspondance.factures import fiche_facture
 from agent_salesforce.correspondance.relances import (
     A_DECIDER, fiche_fiche_manquante, fiche_reponse, fiche_relance,
 )
-from agent_salesforce.crm import Crm, EtatRelance, Fiche
+from agent_salesforce.crm import Crm, EtatRelance, EtatReponse, Fiche
 from agent_salesforce.decisions import (
     ResultatDecision, appliquer, decisions_a_appliquer, decisions_a_reappliquer, fiches_de_retour,
+)
+from agent_salesforce.decisions_reponses import (
+    ResultatReponse, appliquer_reponses, decisions_reponses_a_appliquer, decisions_reponses_a_reappliquer,
+    fiches_de_retour_reponses,
 )
 from agent_salesforce.espace import PRET, EspaceRefuse, chemins as chemins_de, reinitialiser
 from agent_salesforce.textes import TEXTE_COURT, coupe
@@ -35,6 +39,7 @@ class Rapport:
     secondes: float = 0.0
     cout_usd: float = 0.0
     decisions_reappliquees: int = 0
+    reponses_reappliquees: int = 0
     avertissements: list[str] = field(default_factory=list)
 
     def texte(self) -> str:
@@ -43,6 +48,8 @@ class Rapport:
             lignes.append(f"{objet} : {self.crees[objet]} créée(s), {self.mis_a_jour[objet]} mise(s) à jour")
         if self.decisions_reappliquees:
             lignes.append(f"Décisions réappliquées : {self.decisions_reappliquees}")
+        if self.reponses_reappliquees:
+            lignes.append(f"Réponses réappliquées : {self.reponses_reappliquees}")
         lignes.extend(f"Avertissement : {a}" for a in self.avertissements)
         lignes.append(f"Appels Salesforce : {self.appels}")
         lignes.append(f"Durée : {self.secondes:.1f} s")
@@ -96,11 +103,11 @@ def _fiche_reponse_respectueuse(reponse: dict, connues: frozenset[str]) -> Fiche
 
 
 def _fusionner(fiches: list[Fiche], retours: list[Fiche]) -> list[Fiche]:
-    """Une seule fiche par relance : le retour d'une décision l'emporte sur la fiche de la matinée."""
-    par_id = {f.id_externe: f for f in retours}
-    fusion = [Fiche(f.objet, f.id_externe, {**f.champs, **par_id.pop(f.id_externe).champs})
-              if f.objet == "Relance__c" and f.id_externe in par_id else f for f in fiches]
-    return [*fusion, *par_id.values()]
+    """Une seule fiche par relance ou réponse : le retour d'une décision l'emporte sur la fiche de la matinée."""
+    par_cle = {(f.objet, f.id_externe): f for f in retours}
+    fusion = [Fiche(f.objet, f.id_externe, {**f.champs, **par_cle.pop((f.objet, f.id_externe)).champs})
+              if (f.objet, f.id_externe) in par_cle else f for f in fiches]
+    return [*fusion, *par_cle.values()]
 
 
 def fiches_de_la_matinee(m: Matinee, aujourd_hui: date) -> list[Fiche]:
@@ -160,9 +167,10 @@ class RapportDecisions:
     avertissements: list[str] = field(default_factory=list)
     erreurs: list[tuple[str, str]] = field(default_factory=list)
     appels: int = 0
+    reponses: list[ResultatReponse] = field(default_factory=list)
 
     def texte(self) -> str:
-        if not self.resultats and not self.avertissements and not self.erreurs:
+        if not self.resultats and not self.reponses and not self.avertissements and not self.erreurs:
             return f"Aucune décision à appliquer.\nAppels Salesforce : {self.appels}"
         lignes = []
         for r in self.resultats:
@@ -173,6 +181,8 @@ class RapportDecisions:
             else:
                 detail = r.raison or ""
             lignes.append(f"{r.reference} : {r.statut}" + (f" — {detail}" if detail else ""))
+        for r in self.reponses:
+            lignes.append(f"{r.reference} : {r.statut}" + (f" — {r.raison}" if r.raison else ""))
         lignes.extend(f"Avertissement : {a}" for a in self.avertissements)
         lignes.append(f"Appels Salesforce : {self.appels}")
         if self.erreurs:
@@ -183,15 +193,22 @@ class RapportDecisions:
         return "\n".join(lignes)
 
 
-def appliquer_decisions(config: Config, crm: Crm) -> RapportDecisions:
-    """Applique les décisions « enregistrées » dans l'espace tel qu'il est (aucune remise à zéro, aucun appel à Claude)."""
+def appliquer_decisions(config: Config, crm: Crm, api=None) -> RapportDecisions:
+    """Applique les décisions « enregistrées » dans l'espace tel qu'il est (aucune remise à zéro).
+
+    Relances puis réponses des clients ; `api` sert seulement à rédiger le brouillon d'un échéancier confirmé
+    (sans clé, le modèle de secours).
+    """
     if not (config.espace / PRET).exists():
         raise EspaceRefuse("Lancez d'abord synchroniser.")
     chemins = chemins_de(config)
     decisions = decisions_a_appliquer(crm.relances_du_pont())
     resultats, avertissements = appliquer(decisions, chemins, config.date)
-    envoi = envoyer(fiches_de_retour(resultats), crm)
-    return RapportDecisions(resultats, avertissements, envoi.erreurs, crm.appels)
+    decisions_reponses = decisions_reponses_a_appliquer(crm.reponses_du_pont())
+    reponses, avertissements_reponses = appliquer_reponses(decisions_reponses, chemins, config.date, api)
+    envoi = envoyer([*fiches_de_retour(resultats), *fiches_de_retour_reponses(reponses)], crm)
+    return RapportDecisions(resultats, [*avertissements, *avertissements_reponses], envoi.erreurs, crm.appels,
+                            reponses)
 
 
 def _retours_a_envoyer(resultats: list[ResultatDecision], etats: dict[str, EtatRelance],
@@ -199,6 +216,13 @@ def _retours_a_envoyer(resultats: list[ResultatDecision], etats: dict[str, EtatR
     """Une décision rejouée n'est renvoyée que si son statut diffère de celui de Salesforce, qui est déjà juste sinon."""
     utiles = [r for r in resultats if r.reference in enregistrees or r.statut != etats[r.reference].statut]
     return fiches_de_retour(utiles)
+
+
+def _retours_reponses_a_envoyer(resultats: list[ResultatReponse], etats: dict[str, EtatReponse],
+                                enregistrees: set[str]) -> list[Fiche]:
+    """Même règle que les relances : une réponse rejouée n'est renvoyée que si son statut a changé."""
+    utiles = [r for r in resultats if r.reference in enregistrees or r.statut != etats[r.reference].statut]
+    return fiches_de_retour_reponses(utiles)
 
 
 def synchroniser(config: Config, crm: Crm, api) -> Rapport:
@@ -229,9 +253,21 @@ def synchroniser(config: Config, crm: Crm, api) -> Rapport:
         retours = _retours_a_envoyer(
             resultats, par_reference, {d.reference for d in decisions_a_appliquer(etats)})
         relances = sources.lire_relances(chemins)
-    matinee = Matinee(clients, factures, emails, relances, manquants, reponses, cout, frozenset(par_reference))
+    etats_reponses = crm.reponses_du_pont()
+    par_reponse = {e.id_externe: e for e in etats_reponses}
+    decisions_reponses = decisions_reponses_a_reappliquer(etats_reponses)
+    resultats_reponses: list[ResultatReponse] = []
+    if decisions_reponses:
+        # api=None : le brouillon d'échéancier rejoué est le modèle de secours (0 $), jamais visible dans Salesforce.
+        resultats_reponses, avertissements_reponses = appliquer_reponses(decisions_reponses, chemins, aujourd_hui, None)
+        avertissements = [*avertissements, *avertissements_reponses]
+        retours += _retours_reponses_a_envoyer(
+            resultats_reponses, par_reponse, {d.reference for d in decisions_reponses_a_appliquer(etats_reponses)})
+    matinee = Matinee(clients, factures, emails, relances, manquants, reponses, cout, frozenset(par_reference),
+                      frozenset(par_reponse))
     rapport = envoyer(_fusionner(fiches_de_la_matinee(matinee, aujourd_hui), retours), crm)
     rapport.decisions_reappliquees = sum(1 for r in resultats if not r.rattrape)
+    rapport.reponses_reappliquees = len({r.reference for r in resultats_reponses if not r.rattrape})
     rapport.avertissements = avertissements
     rapport.appels = crm.appels
     rapport.secondes = time.perf_counter() - debut

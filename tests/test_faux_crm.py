@@ -88,3 +88,29 @@ def test_faux_crm_relances_du_pont():
     crm.fiches[("Relance__c", "")] = {"Statut__c": "À valider"}  # saisie à la main : pas du pont
     crm.envoyer(Fiche("Account", "client:a", {"Name": "A"}))
     assert crm.relances_du_pont() == [EtatRelance("R-00001", "Décision enregistrée", "Reporter", 3, None, None, None)]
+
+
+def test_faux_crm_regles_de_reponse():
+    crm = FauxCrm()
+    ref = "reponse:<a@x>"
+    assert crm.envoyer(Fiche("Reponse_Client__c", ref, {"Statut__c": "Appliquée", "Suspecte__c": False})).ok  # création
+    assert crm.envoyer(Fiche("Reponse_Client__c", ref, {"Statut__c": "À décider"})).ok
+    refus = crm.envoyer(Fiche("Reponse_Client__c", ref, {"Statut__c": "Appliquée"}))
+    assert not refus.ok and "Appliquee_Seulement_Si_Decidee" in refus.erreur
+    assert crm.envoyer(Fiche("Reponse_Client__c", ref, {"Statut__c": "Appliquée", "Decision__c": "Confirmer"})).ok
+    refus = crm.envoyer(Fiche("Reponse_Client__c", ref, {"Mensualites__c": 6}))
+    assert not refus.ok and "Motif_Si_Derogation" in refus.erreur
+    assert crm.envoyer(Fiche("Reponse_Client__c", ref, {"Mensualites__c": 6, "Motif_Derogation__c": "Trésorerie"})).ok
+    refus = crm.envoyer(Fiche("Reponse_Client__c", ref, {"Suspecte__c": True}))
+    assert not refus.ok and "Pas_De_Decision_Si_Suspecte" in refus.erreur
+    assert crm.envoyer(Fiche("Reponse_Client__c", ref, {"Suspecte__c": True, "Decision__c": None})).ok
+
+
+def test_faux_crm_reponses_du_pont():
+    from agent_salesforce.crm import EtatReponse
+    crm = FauxCrm()
+    crm.envoyer(Fiche("Reponse_Client__c", "reponse:<a@x>", {
+        "Statut__c": "Décision enregistrée", "Decision__c": "Confirmer", "Mensualites__c": 3,
+    }))
+    crm.fiches[("Reponse_Client__c", "")] = {"Statut__c": "À décider"}  # saisie à la main : pas du pont
+    assert crm.reponses_du_pont() == [EtatReponse("reponse:<a@x>", "Décision enregistrée", "Confirmer", 3, None, None)]

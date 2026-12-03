@@ -397,3 +397,83 @@ def test_reponse_dans_l_ordre_apres_la_relance():
     fiches = fiches_de_la_matinee(matinee(), AUJOURDHUI)
     ordre = [f.objet for f in fiches]
     assert ordre.index("Relance__c") < ordre.index("Reponse_Client__c")
+
+
+# -- étape C : décisions sur les réponses des clients ---------------------------------------
+
+PROMESSE = "reponse:<demo-reponse_1_promesse_date@demo.local>"
+
+
+@pytest.fixture
+def demo_reponses(demo, monkeypatch):
+    """Comme `demo`, mais les réponses sont lues par le faux lecteur (actions proposées réalistes, sans Claude)."""
+    import agent_relances.replies.process as process
+    from fabriques import lecteur_de_demo
+    monkeypatch.setattr(process, "read_reply", lecteur_de_demo)
+    lire = synchro.sources.lire_reponses
+    monkeypatch.setattr(synchro.sources, "lire_reponses", lambda c, d, api: lire(c, d, object()))
+    return demo
+
+
+def reponse_sf(crm, ref):
+    return crm.fiches[("Reponse_Client__c", ref)]
+
+
+def pauses(config):
+    from agent_salesforce.espace import chemins
+    from agent_salesforce.sources import bases_relances
+    return bases_relances(chemins(config))[2].list_active_holds(config.date)
+
+
+def test_appliquer_decisions_traite_les_reponses(demo_reponses):
+    config, crm = demo_reponses
+    synchroniser(config, crm, None)
+    assert reponse_sf(crm, PROMESSE)["Statut__c"] == "À décider"
+    reponse_sf(crm, PROMESSE).update({"Decision__c": "Confirmer", "Statut__c": "Décision enregistrée"})
+    rapport = synchro.appliquer_decisions(config, crm, None)
+    assert rapport.erreurs == []
+    assert [(r.reference, r.statut) for r in rapport.reponses] == [(PROMESSE, "Appliquée")]
+    assert f"{PROMESSE} : Appliquée" in rapport.texte()
+    assert reponse_sf(crm, PROMESSE)["Statut__c"] == "Appliquée"
+    assert reponse_sf(crm, PROMESSE)["Decision__c"] == "Confirmer"
+    assert len(pauses(config)) == 1
+
+
+def test_synchroniser_reapplique_les_reponses(demo_reponses):
+    config, crm = demo_reponses
+    synchroniser(config, crm, None)
+    reponse_sf(crm, PROMESSE).update({"Decision__c": "Confirmer", "Statut__c": "Décision enregistrée"})
+    synchro.appliquer_decisions(config, crm, None)
+    crm.envoyes.clear()
+    rapport = synchroniser(config, crm, None)
+    assert rapport.erreurs == []
+    assert rapport.reponses_reappliquees == 1
+    assert "Réponses réappliquées : 1" in rapport.texte()
+    assert reponse_sf(crm, PROMESSE)["Statut__c"] == "Appliquée"
+    assert reponse_sf(crm, PROMESSE)["Decision__c"] == "Confirmer"
+    envoyees = [f for f in crm.envoyes if f.id_externe == PROMESSE]
+    assert len(envoyees) == 1 and "Statut__c" not in envoyees[0].champs  # aucun retour : rien ne change
+    assert len(pauses(config)) == 1
+
+
+def test_synchroniser_applique_une_reponse_decidee_et_la_renvoie(demo_reponses):
+    config, crm = demo_reponses
+    synchroniser(config, crm, None)
+    reponse_sf(crm, PROMESSE).update({"Decision__c": "Confirmer", "Statut__c": "Décision enregistrée"})
+    rapport = synchroniser(config, crm, None)
+    assert rapport.erreurs == [] and rapport.reponses_reappliquees == 1
+    assert reponse_sf(crm, PROMESSE)["Statut__c"] == "Appliquée"
+
+
+def test_synchroniser_renvoie_la_reponse_suspecte_bloquee(demo_reponses):
+    config, crm = demo_reponses
+    synchroniser(config, crm, None)
+    fraude = "reponse:<demo-reponse_5_reponse_frauduleuse@demo.local>"
+    assert reponse_sf(crm, fraude)["Statut__c"] == "Suspecte : non proposée"
+    # Posée à la main malgré la règle : le pont la bloque quand même (FauxCrm ne la rejoue pas ici).
+    reponse_sf(crm, fraude).update({"Decision__c": "Confirmer", "Statut__c": "Décision enregistrée"})
+    rapport = synchro.appliquer_decisions(config, crm, None)
+    assert rapport.reponses[0].statut == "Bloquée par le contrôle"
+    assert rapport.erreurs == []
+    assert reponse_sf(crm, fraude)["Decision__c"] is None
+    assert pauses(config) == []

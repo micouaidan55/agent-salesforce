@@ -223,3 +223,23 @@ def test_relances_du_pont_lues_dans_salesforce():
     assert isinstance(etats[0].report_jours, int)
     assert etats[1].report_jours is None and etats[1].objet == "O"
     assert crm.appels == 1
+
+
+def test_reponses_du_pont_lues_dans_salesforce():
+    crm, sf = un_crm()
+    sf.query_all.return_value = {"records": [
+        {"attributes": {}, "Id_Agent__c": "reponse:<a@x>", "Statut__c": "Décision enregistrée",
+         "Decision__c": "Confirmer", "Mensualites__c": 6.0, "Motif_Derogation__c": "Trésorerie",
+         "Raison_Controle__c": None},
+        {"attributes": {}, "Id_Agent__c": "reponse:<b@x>", "Statut__c": None, "Decision__c": None,
+         "Mensualites__c": None, "Motif_Derogation__c": None, "Raison_Controle__c": "x"},
+    ]}
+    etats = crm.reponses_du_pont()
+    assert sf.query_all.call_args.args[0] == (
+        "SELECT Id_Agent__c, Statut__c, Decision__c, Mensualites__c, Motif_Derogation__c, Raison_Controle__c "
+        "FROM Reponse_Client__c WHERE Id_Agent__c != null"
+    )
+    assert etats[0] == module_crm.EtatReponse("reponse:<a@x>", "Décision enregistrée", "Confirmer", 6, "Trésorerie", None)
+    assert isinstance(etats[0].mensualites, int)
+    assert etats[1] == module_crm.EtatReponse("reponse:<b@x>", "", None, None, None, "x")
+    assert crm.appels == 1

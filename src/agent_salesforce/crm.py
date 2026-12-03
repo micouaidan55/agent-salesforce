@@ -57,12 +57,25 @@ class EtatRelance:
     raison_controle: str | None = None
 
 
+@dataclass(frozen=True)
+class EtatReponse:
+    """Ce que Salesforce sait d'une réponse de client du pont : le statut et la décision de l'humain."""
+    id_externe: str
+    statut: str
+    decision: str | None
+    mensualites: int | None
+    motif_derogation: str | None
+    raison_controle: str | None
+
+
 class Crm(Protocol):
     appels: int
 
     def envoyer(self, fiche: Fiche) -> ResultatEnvoi: ...
 
     def relances_du_pont(self) -> list[EtatRelance]: ...
+
+    def reponses_du_pont(self) -> list[EtatReponse]: ...
 
     def supprimer_fiches_du_pont(self) -> dict[str, int]: ...
 
@@ -205,6 +218,22 @@ class SalesforceCrm:
                 report_jours=int(e["Report_Jours__c"]) if e.get("Report_Jours__c") is not None else None,
                 raison_annulation=e.get("Raison_Annulation__c"), objet=e.get("Objet__c"), texte=e.get("Texte__c"),
                 raison_controle=e.get("Raison_Controle__c"),
+            )
+            for e in enregistrements
+        ]
+
+    def reponses_du_pont(self) -> list[EtatReponse]:
+        """Les `Reponse_Client__c` du pont (Id_Agent__c renseigné), avec la décision prise dans Salesforce."""
+        self.appels += 1
+        enregistrements = self.sf.query_all(
+            "SELECT Id_Agent__c, Statut__c, Decision__c, Mensualites__c, Motif_Derogation__c, Raison_Controle__c "
+            "FROM Reponse_Client__c WHERE Id_Agent__c != null"
+        )["records"]
+        return [
+            EtatReponse(
+                id_externe=e["Id_Agent__c"], statut=e.get("Statut__c") or "", decision=e.get("Decision__c"),
+                mensualites=int(e["Mensualites__c"]) if e.get("Mensualites__c") is not None else None,
+                motif_derogation=e.get("Motif_Derogation__c"), raison_controle=e.get("Raison_Controle__c"),
             )
             for e in enregistrements
         ]
