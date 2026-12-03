@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Relance__c</fullName>
+    <deleteConstraint>SetNull</deleteConstraint>
+    <referenceTo>Relance__c</referenceTo>
+    <relationshipLabel>Réponses</relationshipLabel>
+    <relationshipName>Reponses</relationshipName>
+    <required>false</required>
+    <label>Relance</label>
+    <type>Lookup</type>
+</CustomField>

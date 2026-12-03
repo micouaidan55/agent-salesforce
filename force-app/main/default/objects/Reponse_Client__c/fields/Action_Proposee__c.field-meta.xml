@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Action_Proposee__c</fullName>
+    <required>false</required>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value>
+                <fullName>Report</fullName>
+                <default>false</default>
+                <label>Report</label>
+            </value>
+            <value>
+                <fullName>Suspension</fullName>
+                <default>false</default>
+                <label>Suspension</label>
+            </value>
+            <value>
+                <fullName>Proposer un échéancier</fullName>
+                <default>false</default>
+                <label>Proposer un échéancier</label>
+            </value>
+            <value>
+                <fullName>Activer l'échéancier</fullName>
+                <default>false</default>
+                <label>Activer l'échéancier</label>
+            </value>
+            <value>
+                <fullName>À traiter par un humain</fullName>
+                <default>false</default>
+                <label>À traiter par un humain</label>
+            </value>
+            <value>
+                <fullName>Sans objet</fullName>
+                <default>false</default>
+                <label>Sans objet</label>
+            </value>
+        </valueSetDefinition>
+    </valueSet>
+    <label>Action proposée</label>
+    <type>Picklist</type>
+</CustomField>

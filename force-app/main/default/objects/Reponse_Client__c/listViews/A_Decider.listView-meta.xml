@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ListView xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>A_Decider</fullName>
+    <columns>NAME</columns>
+    <columns>Compte__c</columns>
+    <columns>Relance__c</columns>
+    <columns>Intention__c</columns>
+    <columns>Action_Proposee__c</columns>
+    <columns>Date_Reception__c</columns>
+    <columns>Statut__c</columns>
+    <filterScope>Everything</filterScope>
+    <filters>
+        <field>Statut__c</field>
+        <operation>equals</operation>
+        <value>À décider, Bloquée par le contrôle</value>
+    </filters>
+    <label>À décider</label>
+</ListView>

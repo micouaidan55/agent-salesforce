@@ -44,8 +44,10 @@ def relance(cle="hotel des canuts", nom="Hôtel des Canuts", id_=7):
 
 
 def reponse(id_=3):
-    return {"id": id_, "subject": "Re: Relance [Réf. R-00007]", "summary": "Paiement annoncé.",
-            "intent": "paiement_annonce", "proposed_action": "report", "suspicious": False}
+    return {"id": id_, "message_id": f"<m{id_}@x>", "client_key": "hotel des canuts", "reminder_ref": "R-00007",
+            "sender": "compta@hotel-canuts.fr", "subject": "Re: Relance [Réf. R-00007]", "received_at": "2026-10-20T09:30:00",
+            "summary": "Paiement annoncé.", "intent": "paiement_annonce", "proposed_action": "report",
+            "suspicious": False, "status": "a_traiter"}
 
 
 CLIENT = Client(name="Hôtel des Canuts", email="compta@hotel-canuts.fr", contact="Marie Dupont", notes="")
@@ -86,7 +88,7 @@ def test_doublon_envoye_une_seule_fois():
     fiches = fiches_de_la_matinee(m, AUJOURDHUI)
     cles = [(f.objet, f.id_externe) for f in fiches]
     assert len(cles) == len(set(cles))
-    assert cles.count(("Task", "reponse:3")) == 1
+    assert cles.count(("Reponse_Client__c", "reponse:<m3@x>")) == 1
 
 
 def test_rejouer_deux_fois_sans_doublon():
@@ -368,3 +370,30 @@ def test_relance_connue_ne_recoit_plus_son_texte(demo):
     synchroniser(config, crm, None)
     assert relance_sf(crm, "R-00013")["Texte__c"] == "Mon texte"
     assert relance_sf(crm, "R-00013")["Objet__c"] == "Mon objet"
+
+
+def test_reponse_connue_a_traiter_garde_le_statut_salesforce():
+    connue = frozenset({"reponse:<m3@x>"})
+    fiches = fiches_de_la_matinee(matinee(reponses_connues=connue), AUJOURDHUI)
+    champs = next(f.champs for f in fiches if f.objet == "Reponse_Client__c")
+    assert "Statut__c" not in champs and "Raison_Controle__c" not in champs
+    assert champs["Intention__c"] == "Paiement annoncé"
+
+
+def test_reponse_inconnue_a_traiter_recoit_son_statut():
+    fiches = fiches_de_la_matinee(matinee(), AUJOURDHUI)
+    champs = next(f.champs for f in fiches if f.objet == "Reponse_Client__c")
+    assert champs["Statut__c"] == "À décider"
+
+
+def test_reponse_connue_deja_traitee_garde_son_statut_d_agent():
+    connue = frozenset({"reponse:<m3@x>"})
+    m = matinee(reponses=[reponse() | {"status": "appliquee"}], reponses_connues=connue)
+    champs = next(f.champs for f in fiches_de_la_matinee(m, AUJOURDHUI) if f.objet == "Reponse_Client__c")
+    assert champs["Statut__c"] == "Appliquée"
+
+
+def test_reponse_dans_l_ordre_apres_la_relance():
+    fiches = fiches_de_la_matinee(matinee(), AUJOURDHUI)
+    ordre = [f.objet for f in fiches]
+    assert ordre.index("Relance__c") < ordre.index("Reponse_Client__c")

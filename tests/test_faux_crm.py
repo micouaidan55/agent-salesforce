@@ -57,7 +57,7 @@ def test_supprimer_ne_touche_que_les_fiches_du_pont():
     crm.envoyer(Fiche("Account", "client:b", {"Name": "B"}))
     crm.fiches[("Account", "")] = {"Name": "Manuelle"}  # fiche saisie à la main, sans Id_Agent__c
     assert crm.supprimer_fiches_du_pont() == {
-        "Task": 0, "Relance__c": 0, "Facture__c": 0, "Opportunity": 0,
+        "Task": 0, "Reponse_Client__c": 0, "Relance__c": 0, "Facture__c": 0, "Opportunity": 0,
         "Case": 0, "Lead": 0, "Contact": 0, "Account": 2,
     }
     assert list(crm.fiches) == [("Account", "")]

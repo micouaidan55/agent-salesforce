@@ -89,28 +89,30 @@ public with sharing class ChronologieClient {
     }
 
     private static void ajouterRelances(Id compteId, List<Evenement> liste) {
-        List<Id> relanceIds = new List<Id>();
         try {
             for (Relance__c r : [SELECT Id, Name, Statut__c, Montant_Total__c, Date_Preparation__c, CreatedDate
                                  FROM Relance__c WHERE Compte__c = :compteId WITH USER_MODE
                                  ORDER BY CreatedDate DESC LIMIT :MAXIMUM]) {
-                relanceIds.add(r.Id);
                 Datetime quand = r.Date_Preparation__c != null ? enDatetime(r.Date_Preparation__c) : r.CreatedDate;
                 liste.add(new Evenement(quand, 'Relance', r.Name,
                     detail(new List<String>{ r.Statut__c, montant(r.Montant_Total__c) }), r.Id));
             }
         } catch (QueryException e) {
-            return;
+            // Pas d'accès aux relances : source ignorée.
         }
-        if (relanceIds.isEmpty()) {
-            return;
-        }
+    }
+
+    // Les réponses des clients sont des fiches à part entière, rattachées au client.
+    private static void ajouterReponses(Id compteId, List<Evenement> liste) {
         try {
-            for (Task t : [SELECT Id, Subject, Description, CreatedDate
-                           FROM Task
-                           WHERE WhatId IN :relanceIds AND Subject LIKE 'Réponse du client%' WITH USER_MODE
-                           ORDER BY CreatedDate DESC LIMIT :MAXIMUM]) {
-                liste.add(new Evenement(t.CreatedDate, 'Réponse', t.Subject, t.Description, t.Id));
+            for (Reponse_Client__c r : [SELECT Id, Name, Intention__c, Statut__c, Date_Reception__c, CreatedDate
+                                        FROM Reponse_Client__c WHERE Compte__c = :compteId WITH USER_MODE
+                                        ORDER BY CreatedDate DESC LIMIT :MAXIMUM]) {
+                Datetime quand = r.Date_Reception__c != null ? r.Date_Reception__c : r.CreatedDate;
+                String intentionStatut = String.isNotBlank(r.Intention__c) && String.isNotBlank(r.Statut__c)
+                    ? r.Intention__c + ' — ' + r.Statut__c
+                    : detail(new List<String>{ r.Intention__c, r.Statut__c });
+                liste.add(new Evenement(quand, 'Réponse', r.Name, intentionStatut, r.Id));
             }
         } catch (QueryException e) {
             // Source ignorée.
@@ -123,6 +125,7 @@ public with sharing class ChronologieClient {
         ajouterEmails(compteId, liste);
         ajouterFactures(compteId, liste);
         ajouterRelances(compteId, liste);
+        ajouterReponses(compteId, liste);
         liste.sort();
         while (liste.size() > MAXIMUM) {
             liste.remove(liste.size() - 1);

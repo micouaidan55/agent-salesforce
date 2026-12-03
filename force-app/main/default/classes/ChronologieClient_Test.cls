@@ -22,14 +22,19 @@ private class ChronologieClient_Test {
         Relance__c r = new Relance__c(Compte__c = a.Id, Name = 'R-TEST-1', Statut__c = 'À valider',
             Montant_Total__c = 120, Date_Preparation__c = Date.today().addDays(-3));
         insert r;
-        Task reponse = new Task(WhatId = r.Id, Subject = 'Réponse du client : je paie lundi', Status = 'Not Started');
-        Task horsSujet = new Task(WhatId = r.Id, Subject = 'Appeler le fournisseur', Status = 'Not Started');
-        insert new List<Task>{ reponse, horsSujet };
-        Test.setCreatedDate(reponse.Id, maintenant.addDays(-1));
+        Reponse_Client__c reponse = new Reponse_Client__c(Compte__c = a.Id, Relance__c = r.Id,
+            Name = 'Re: relance, je paie lundi', Intention__c = 'Date de paiement promise',
+            Statut__c = 'À décider', Date_Reception__c = maintenant.addDays(-1));
+        insert reponse;
+        // Une ancienne tâche « Réponse du client » n'est plus lue comme une réponse.
+        insert new List<Task>{
+            new Task(WhatId = r.Id, Subject = 'Réponse du client : je paie lundi', Status = 'Not Started'),
+            new Task(WhatId = r.Id, Subject = 'Appeler le fournisseur', Status = 'Not Started')
+        };
 
         List<ChronologieClient.Evenement> liste = ChronologieClient.pour(a.Id);
 
-        System.assertEquals(5, liste.size(), 'Case, opportunité, facture, relance et réponse');
+        System.assertEquals(5, liste.size(), 'Case, opportunité, facture, relance et réponse (les tâches ne comptent pas)');
         for (Integer i = 1; i < liste.size(); i++) {
             System.assert(liste[i - 1].quand >= liste[i].quand, 'Du plus récent au plus ancien');
         }
@@ -40,6 +45,8 @@ private class ChronologieClient_Test {
         System.assertEquals(new Set<String>{ 'Email', 'Facture', 'Relance', 'Réponse' }, genres);
         System.assertEquals('Réponse', liste[0].genre);
         System.assertEquals(reponse.Id, liste[0].ficheId);
+        System.assertEquals('Re: relance, je paie lundi', liste[0].titre);
+        System.assertEquals('Date de paiement promise — À décider', liste[0].detail);
         System.assertEquals('Facture', liste[4].genre);
         System.assert(liste[4].detail.contains('120'), 'Le montant TTC est affiché');
         System.assert(liste[4].detail.contains('En retard'), 'Le statut de paiement est affiché');

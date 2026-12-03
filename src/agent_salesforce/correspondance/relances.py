@@ -4,12 +4,15 @@ import re
 import unicodedata
 
 from agent_relances.formatting import euros
-from agent_relances.models import STAGE_LABELS, DraftSource, ReminderStatus, Tone, client_key
+from agent_relances.models import (
+    STAGE_LABELS, ActionKind, DraftSource, ReminderStatus, ReplyIntent, ReplyStatus, Tone, client_key,
+)
 from agent_relances.outbox import reference
 from agent_relances.storage.repository import StoredReminder
 
+from agent_salesforce.clients import adresse_propre
 from agent_salesforce.crm import Fiche
-from agent_salesforce.textes import DESCRIPTION_STANDARD, TEXTE_COURT, TEXTE_LONG, TEXTE_MOYEN, coupe, propres
+from agent_salesforce.textes import TEXTE_COURT, TEXTE_LONG, TEXTE_MOYEN, coupe, propres
 
 # Libellés posés par le Flow « Décider » et par le pont (décisions) ; ils ne sont pas dans STATUTS.
 DECISION_ENREGISTREE = "Décision enregistrée"
@@ -28,6 +31,35 @@ TONS = {Tone.LIGHT: "Léger", Tone.NEUTRAL: "Neutre", Tone.FIRM: "Ferme"}
 SOURCES = {
     DraftSource.MODEL: "Rédigée par Claude, faits vérifiés",
     DraftSource.FALLBACK: "Modèle de texte de secours",
+}
+
+# Libellés de Reponse_Client__c (Statut__c, Intention__c, Action_Proposee__c).
+A_DECIDER = "À décider"
+SUSPECTE = "Suspecte : non proposée"
+NOM_REPONSE = 80
+RESUME_REPONSE = 4000
+
+STATUTS_REPONSE = {
+    ReplyStatus.TO_REVIEW: A_DECIDER,
+    ReplyStatus.APPLIED: "Appliquée",
+    ReplyStatus.DISMISSED: "Écartée",
+    ReplyStatus.UNMATCHED: "Non rattachée",
+}
+INTENTIONS = {
+    ReplyIntent.PAYMENT_ANNOUNCED: "Paiement annoncé",
+    ReplyIntent.PROMISED_DATE: "Date de paiement promise",
+    ReplyIntent.PLAN_REQUEST: "Demande d'échéancier",
+    ReplyIntent.PLAN_AGREEMENT: "Accord sur l'échéancier",
+    ReplyIntent.DISPUTE: "Contestation",
+    ReplyIntent.OTHER: "Autre",
+}
+ACTIONS = {
+    ActionKind.POSTPONE: "Report",
+    ActionKind.SUSPEND: "Suspension",
+    ActionKind.PROPOSE_PLAN: "Proposer un échéancier",
+    ActionKind.ACTIVATE_PLAN: "Activer l'échéancier",
+    ActionKind.HUMAN: "À traiter par un humain",
+    ActionKind.NONE: "Sans objet",
 }
 
 # Même motif qu'agent-emails ; les références E- (échéanciers) ne sont pas des Relance__c.
@@ -78,19 +110,40 @@ def fiche_fiche_manquante(nom_client: str) -> Fiche:
     })
 
 
-def fiche_reponse(reponse: dict) -> Fiche | None:
-    """Tâche rattachée à la relance citée dans l'objet ; None sans référence R- ou si la réponse est suspecte."""
-    ref = _reference_relance(reponse)
-    if reponse.get("suspicious") or not ref:
+def _libelle(table: dict, enum, valeur) -> str | None:
+    """Libellé d'une valeur d'agent-relances (énumération ou chaîne brute du magasin) ; None si inconnue."""
+    try:
+        return table[enum(valeur)]
+    except ValueError:
         return None
-    description = "\n".join([
-        reponse.get("summary") or "",
-        f"Intention : {getattr(reponse['intent'], 'value', reponse['intent'])}",
-        f"Action proposée : {getattr(reponse['proposed_action'], 'value', reponse['proposed_action'])}",
-    ])
-    return Fiche("Task", f"reponse:{reponse['id']}", {
-        "Subject": coupe(f"Réponse du client : {reponse['subject']}", TEXTE_COURT),
-        "Description": coupe(description, DESCRIPTION_STANDARD),
-        "Status": "Not Started",
-        "WhatId": {"objet": "Relance__c", "Id_Agent__c": ref},
-    })
+
+
+def _iso(valeur) -> str | None:
+    if valeur in (None, ""):
+        return None
+    return valeur if isinstance(valeur, str) else valeur.isoformat()
+
+
+def fiche_reponse(reponse: dict) -> Fiche | None:
+    """Fiche Reponse_Client__c ; None seulement sans client ni référence R-. Une réponse suspecte donne une fiche."""
+    ref = _reference_relance(reponse)
+    cle_client = (reponse.get("client_key") or "").strip()
+    if not ref and not cle_client:
+        return None
+    suspecte = bool(reponse.get("suspicious"))
+    statut = SUSPECTE if suspecte else _libelle(STATUTS_REPONSE, ReplyStatus, reponse.get("status"))
+    mensualites = reponse.get("requested_installments")
+    return Fiche("Reponse_Client__c", f"reponse:{reponse['message_id']}", propres({
+        "Name": coupe(reponse.get("subject") or "(sans objet)", NOM_REPONSE),
+        "Compte__r": {"Id_Agent__c": f"client:{cle_client}"} if cle_client else None,
+        "Relance__r": {"Id_Agent__c": ref} if ref else None,
+        "Expediteur__c": adresse_propre(reponse.get("sender") or "") or None,
+        "Date_Reception__c": _iso(reponse.get("received_at")),
+        "Resume__c": coupe(reponse.get("summary"), RESUME_REPONSE),
+        "Intention__c": _libelle(INTENTIONS, ReplyIntent, reponse.get("intent")),
+        "Action_Proposee__c": _libelle(ACTIONS, ActionKind, reponse.get("proposed_action")),
+        "Jusqu_Au__c": _iso(reponse.get("action_until")),
+        "Mensualites_Demandees__c": int(mensualites) if mensualites else None,
+        "Suspecte__c": suspecte,
+        "Statut__c": statut,
+    }))

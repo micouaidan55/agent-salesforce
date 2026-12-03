@@ -373,3 +373,57 @@ def test_page_du_compte_activee_par_defaut():
     actions = racine.findall("m:actionOverrides", NS)
     assert [(valeur(a, "actionName"), valeur(a, "type"), valeur(a, "content")) for a in actions] == [
         ("View", "Flexipage", "Fiche_Client_Atelier")]
+
+
+REPONSE_CHAMPS = [
+    ("Id_Agent__c", "Text"), ("Compte__c", "Lookup"), ("Relance__c", "Lookup"), ("Expediteur__c", "Email"),
+    ("Date_Reception__c", "DateTime"), ("Resume__c", "LongTextArea"), ("Intention__c", "Picklist"),
+    ("Action_Proposee__c", "Picklist"), ("Jusqu_Au__c", "Date"), ("Mensualites_Demandees__c", "Number"),
+    ("Suspecte__c", "Checkbox"), ("Statut__c", "Picklist"), ("Decision__c", "Picklist"),
+    ("Mensualites__c", "Number"), ("Motif_Derogation__c", "Text"), ("Raison_Controle__c", "LongTextArea"),
+]
+REPONSE_LISTES = {
+    "Intention__c": ["Paiement annoncé", "Date de paiement promise", "Demande d'échéancier",
+                     "Accord sur l'échéancier", "Contestation", "Autre"],
+    "Action_Proposee__c": ["Report", "Suspension", "Proposer un échéancier", "Activer l'échéancier",
+                           "À traiter par un humain", "Sans objet"],
+    "Statut__c": ["À décider", "Décision enregistrée", "Appliquée", "Écartée", "Bloquée par le contrôle",
+                  "Suspecte : non proposée", "Non rattachée"],
+    "Decision__c": ["Confirmer", "Écarter", "Accord par téléphone"],
+}
+
+
+def test_reponse_client_metadonnees():
+    for nom, type_attendu in REPONSE_CHAMPS:
+        assert valeur(champ("Reponse_Client__c", nom), "type") == type_attendu, nom
+    for nom, attendues in REPONSE_LISTES.items():
+        racine = champ("Reponse_Client__c", nom)
+        assert [v.text for v in racine.findall(".//m:value/m:fullName", NS)] == attendues, nom
+    ident = champ("Reponse_Client__c", "Id_Agent__c")
+    assert valeur(ident, "externalId") == "true" and valeur(ident, "unique") == "true"
+    assert valeur(ident, "length") == "255"
+    assert valeur(champ("Reponse_Client__c", "Compte__c"), "referenceTo") == "Account"
+    assert valeur(champ("Reponse_Client__c", "Relance__c"), "referenceTo") == "Relance__c"
+    assert valeur(champ("Reponse_Client__c", "Resume__c"), "length") == "4000"
+    for nom in ("Mensualites_Demandees__c", "Mensualites__c"):
+        racine = champ("Reponse_Client__c", nom)
+        assert (valeur(racine, "precision"), valeur(racine, "scale")) == ("2", "0")
+    objet = ET.parse(OBJETS / "Reponse_Client__c/Reponse_Client__c.object-meta.xml").getroot()
+    assert valeur(objet, "deploymentStatus") == "Deployed"
+    assert (OBJETS / "Reponse_Client__c/listViews/A_Decider.listView-meta.xml").exists()
+    assert (DEFAUT / "tabs/Reponse_Client__c.tab-meta.xml").exists()
+    assert (DEFAUT / "layouts/Reponse_Client__c-Presentation Reponse.layout-meta.xml").exists()
+
+
+def test_reponse_client_permset_lecture_et_modification():
+    racine = ET.parse(DEFAUT / "permissionsets/Pont_Agents.permissionset-meta.xml").getroot()
+    droits = {f.find("m:field", NS).text: (f.find("m:readable", NS).text, f.find("m:editable", NS).text)
+              for f in racine.findall("m:fieldPermissions", NS)}
+    for nom, _ in REPONSE_CHAMPS:
+        chemin = OBJETS / "Reponse_Client__c/fields" / f"{nom}.field-meta.xml"
+        if valeur(ET.parse(chemin).getroot(), "required") == "true":
+            continue
+        assert droits.get(f"Reponse_Client__c.{nom}") == ("true", "true"), nom
+    objets = {o.find("m:object", NS).text for o in racine.findall("m:objectPermissions", NS)}
+    assert "Reponse_Client__c" in objets
+    assert "Reponse_Client__c" in {t.find("m:tab", NS).text for t in racine.findall("m:tabSettings", NS)}

@@ -105,7 +105,7 @@ def test_supprimer_fiches_du_pont():
     sf.query_all.side_effect = lambda q: {"records": [{"Id": "x1"}, {"Id": "x2"}] if "FROM Task " in q else []}
     sf.Task.delete.return_value = 204
     assert crm.supprimer_fiches_du_pont() == {
-        "Task": 2, "Relance__c": 0, "Facture__c": 0, "Opportunity": 0,
+        "Task": 2, "Reponse_Client__c": 0, "Relance__c": 0, "Facture__c": 0, "Opportunity": 0,
         "Case": 0, "Lead": 0, "Contact": 0, "Account": 0,
     }
     assert sf.Task.delete.call_count == 2

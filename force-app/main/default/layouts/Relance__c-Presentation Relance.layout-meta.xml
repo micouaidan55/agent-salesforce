@@ -97,6 +97,13 @@
             <sortOrder>0</sortOrder>
         </platformActionListItems>
     </platformActionList>
+    <relatedLists>
+        <fields>NAME</fields>
+        <fields>Intention__c</fields>
+        <fields>Action_Proposee__c</fields>
+        <fields>Statut__c</fields>
+        <relatedList>Reponse_Client__c.Relance__c</relatedList>
+    </relatedLists>
     <showEmailCheckbox>false</showEmailCheckbox>
     <showHighlightsPanel>false</showHighlightsPanel>
     <showInteractionLogPanel>false</showInteractionLogPanel>

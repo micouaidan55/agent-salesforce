@@ -16,7 +16,7 @@ CHAMP_EXTERNE = "Id_Agent__c"
 
 # Ordre de suppression : les objets qui dépendent des autres d'abord.
 ORDRE_SUPPRESSION = (
-    "Task", "Relance__c", "Facture__c", "Opportunity", "Case", "Lead", "Contact", "Account",
+    "Task", "Reponse_Client__c", "Relance__c", "Facture__c", "Opportunity", "Case", "Lead", "Contact", "Account",
 )
 
 # Les règles de doublon standard (Lead, Contact, Account) ne bloquent pas les fiches de démo.

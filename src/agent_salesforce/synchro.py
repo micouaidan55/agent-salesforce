@@ -15,7 +15,9 @@ from agent_salesforce.config import Config
 from agent_salesforce.correspondance.comptes import fiches_compte
 from agent_salesforce.correspondance.emails import fiches_email
 from agent_salesforce.correspondance.factures import fiche_facture
-from agent_salesforce.correspondance.relances import fiche_fiche_manquante, fiche_reponse, fiche_relance
+from agent_salesforce.correspondance.relances import (
+    A_DECIDER, fiche_fiche_manquante, fiche_reponse, fiche_relance,
+)
 from agent_salesforce.crm import Crm, EtatRelance, Fiche
 from agent_salesforce.decisions import (
     ResultatDecision, appliquer, decisions_a_appliquer, decisions_a_reappliquer, fiches_de_retour,
@@ -63,6 +65,7 @@ class Matinee:
     reponses: list[dict]
     cout_usd: float = 0.0
     connues: frozenset[str] = frozenset()  # Relance__c déjà dans Salesforce : l'humain en possède le texte
+    reponses_connues: frozenset[str] = frozenset()  # Reponse_Client__c déjà dans Salesforce : l'humain en possède le statut
 
 
 def _compte_minimal(cle: str, nom: str) -> Fiche:
@@ -78,6 +81,17 @@ def _fiche_relance_respectueuse(relance: StoredReminder, connues: frozenset[str]
     retires = {"Objet__c", "Texte__c"}
     if relance.status == ReminderStatus.TO_VALIDATE:
         retires |= {"Statut__c", "Raison_Controle__c"}
+    return Fiche(fiche.objet, fiche.id_externe, {k: v for k, v in fiche.champs.items() if k not in retires})
+
+
+def _fiche_reponse_respectueuse(reponse: dict, connues: frozenset[str]) -> Fiche | None:
+    """Une réponse déjà dans Salesforce, encore « à traiter » pour l'agent : ni statut ni raison, l'humain les possède."""
+    fiche = fiche_reponse(reponse)
+    if fiche is None or fiche.id_externe not in connues:
+        return fiche
+    if fiche.champs.get("Statut__c") != A_DECIDER:
+        return fiche
+    retires = {"Statut__c", "Raison_Controle__c"}
     return Fiche(fiche.objet, fiche.id_externe, {k: v for k, v in fiche.champs.items() if k not in retires})
 
 
@@ -114,7 +128,7 @@ def fiches_de_la_matinee(m: Matinee, aujourd_hui: date) -> list[Fiche]:
     fiches.extend(fiche_fiche_manquante(nom) for nom in m.fiches_manquantes)
     for resultat in m.emails:
         fiches.extend(fiches_email(resultat, m.clients, aujourd_hui))
-    fiches.extend(f for f in (fiche_reponse(r) for r in m.reponses) if f is not None)
+    fiches.extend(f for f in (_fiche_reponse_respectueuse(r, m.reponses_connues) for r in m.reponses) if f is not None)
 
     vues: set[tuple[str, str]] = set()
     uniques = []

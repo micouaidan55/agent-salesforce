@@ -379,6 +379,13 @@
         <relatedList>Relance__c.Compte__c</relatedList>
     </relatedLists>
     <relatedLists>
+        <fields>NAME</fields>
+        <fields>Intention__c</fields>
+        <fields>Action_Proposee__c</fields>
+        <fields>Statut__c</fields>
+        <relatedList>Reponse_Client__c.Compte__c</relatedList>
+    </relatedLists>
+    <relatedLists>
         <fields>FULL_NAME</fields>
         <fields>CONTACT.TITLE</fields>
         <fields>CONTACT.EMAIL</fields>

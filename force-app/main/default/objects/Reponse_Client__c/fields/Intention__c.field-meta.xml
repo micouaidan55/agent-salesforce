@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Intention__c</fullName>
+    <required>false</required>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value>
+                <fullName>Paiement annoncé</fullName>
+                <default>false</default>
+                <label>Paiement annoncé</label>
+            </value>
+            <value>
+                <fullName>Date de paiement promise</fullName>
+                <default>false</default>
+                <label>Date de paiement promise</label>
+            </value>
+            <value>
+                <fullName>Demande d'échéancier</fullName>
+                <default>false</default>
+                <label>Demande d'échéancier</label>
+            </value>
+            <value>
+                <fullName>Accord sur l'échéancier</fullName>
+                <default>false</default>
+                <label>Accord sur l'échéancier</label>
+            </value>
+            <value>
+                <fullName>Contestation</fullName>
+                <default>false</default>
+                <label>Contestation</label>
+            </value>
+            <value>
+                <fullName>Autre</fullName>
+                <default>false</default>
+                <label>Autre</label>
+            </value>
+        </valueSetDefinition>
+    </valueSet>
+    <label>Intention</label>
+    <type>Picklist</type>
+</CustomField>
