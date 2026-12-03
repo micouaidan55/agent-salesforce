@@ -27,11 +27,16 @@ export default class AgentsAtelier extends LightningElement {
     @api recordId;
 
     occupe = false;
+    deconnecte = false;
     suiviArrete = false;
     // Début du suivi : l'ouverture de la page, puis chaque clic.
     dernierClic = Date.now();
     minuteur = null;
     resultat;
+
+    connectedCallback() {
+        this.deconnecte = false;
+    }
 
     @wire(dernieres, { compteId: '$recordId' })
     reception(valeur) {
@@ -104,6 +109,12 @@ export default class AgentsAtelier extends LightningElement {
     }
 
     ajusterMinuteur() {
+        if (this.deconnecte) {
+            return;
+        }
+        if (!this.enAttente) {
+            this.suiviArrete = false;
+        }
         if (this.enAttente && !this.minuteur) {
             if (Date.now() - this.dernierClic > DUREE_MAX_MS) {
                 this.suiviArrete = true;
@@ -133,6 +144,7 @@ export default class AgentsAtelier extends LightningElement {
     }
 
     disconnectedCallback() {
+        this.deconnecte = true;
         if (this.minuteur) {
             clearInterval(this.minuteur);
             this.minuteur = null;

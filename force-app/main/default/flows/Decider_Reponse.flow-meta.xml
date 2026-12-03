@@ -8,7 +8,7 @@
         <actionName>AgentPont</actionName>
         <actionType>apex</actionType>
         <connector>
-            <targetReference>Ecran_final</targetReference>
+            <targetReference>Demande_prise</targetReference>
         </connector>
         <faultConnector>
             <targetReference>Ecran_final_souple</targetReference>
@@ -26,7 +26,14 @@
                 <elementReference>Reponse.Compte__c</elementReference>
             </value>
         </inputParameters>
-        <storeOutputAutomatically>false</storeOutputAutomatically>
+        <outputParameters>
+            <assignToReference>varDemandeAgent</assignToReference>
+            <name>demandeId</name>
+        </outputParameters>
+        <outputParameters>
+            <assignToReference>varMessageAgent</assignToReference>
+            <name>message</name>
+        </outputParameters>
     </actionCalls>
     <apiVersion>62.0</apiVersion>
     <description>Lire la réponse d'un client, puis décider : confirmer, écarter ou noter un accord par téléphone.</description>
@@ -131,6 +138,31 @@
             <targetReference>Enregistrer_la_decision</targetReference>
         </connector>
     </assignments>
+    <decisions>
+        <name>Demande_prise</name>
+        <label>Demande prise ?</label>
+        <locationX>176</locationX>
+        <locationY>920</locationY>
+        <defaultConnector>
+            <targetReference>Ecran_refus_agent</targetReference>
+        </defaultConnector>
+        <defaultConnectorLabel>Refusée</defaultConnectorLabel>
+        <rules>
+            <name>Si_demande_creee</name>
+            <conditionLogic>and</conditionLogic>
+            <conditions>
+                <leftValueReference>varDemandeAgent</leftValueReference>
+                <operator>IsNull</operator>
+                <rightValue>
+                    <booleanValue>false</booleanValue>
+                </rightValue>
+            </conditions>
+            <connector>
+                <targetReference>Ecran_final</targetReference>
+            </connector>
+            <label>Créée</label>
+        </rules>
+    </decisions>
     <decisions>
         <name>Peut_se_decider</name>
         <label>Peut se décider ?</label>
@@ -517,6 +549,22 @@
         <showFooter>true</showFooter>
         <showHeader>true</showHeader>
     </screens>
+    <screens>
+        <name>Ecran_refus_agent</name>
+        <label>Décision enregistrée, demande refusée</label>
+        <locationX>440</locationX>
+        <locationY>920</locationY>
+        <allowBack>false</allowBack>
+        <allowFinish>true</allowFinish>
+        <allowPause>false</allowPause>
+        <fields>
+            <name>Message_refus_agent</name>
+            <fieldText>&lt;p&gt;Décision enregistrée, mais l&apos;agent n&apos;a pas pris la demande : {!varMessageAgent}&lt;/p&gt;</fieldText>
+            <fieldType>DisplayText</fieldType>
+        </fields>
+        <showFooter>true</showFooter>
+        <showHeader>true</showHeader>
+    </screens>
     <start>
         <locationX>50</locationX>
         <locationY>0</locationY>
@@ -525,6 +573,20 @@
         </connector>
     </start>
     <status>Active</status>
+    <variables>
+        <name>varDemandeAgent</name>
+        <dataType>String</dataType>
+        <isCollection>false</isCollection>
+        <isInput>false</isInput>
+        <isOutput>false</isOutput>
+    </variables>
+    <variables>
+        <name>varMessageAgent</name>
+        <dataType>String</dataType>
+        <isCollection>false</isCollection>
+        <isInput>false</isInput>
+        <isOutput>false</isOutput>
+    </variables>
     <variables>
         <name>recordId</name>
         <dataType>String</dataType>

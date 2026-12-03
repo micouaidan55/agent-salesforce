@@ -227,7 +227,14 @@ def verifie_appel_pont(racine, compte):
     entrees = {valeur(i, "name"): i.find("m:value", NS) for i in appel.findall("m:inputParameters", NS)}
     assert entrees["action"].findtext("m:stringValue", namespaces=NS) == "appliquer_decisions"
     assert entrees["compteId"].findtext("m:elementReference", namespaces=NS) == compte
-    assert appel.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_final"
+    sorties = {valeur(o, "name"): valeur(o, "assignToReference") for o in appel.findall("m:outputParameters", NS)}
+    assert sorties == {"demandeId": "varDemandeAgent", "message": "varMessageAgent"}
+    assert appel.findtext("m:connector/m:targetReference", namespaces=NS) == "Demande_prise"
+    prise = trouve(racine, "decisions", "Demande_prise")
+    assert prise.findtext("m:rules/m:connector/m:targetReference", namespaces=NS) == "Ecran_final"
+    assert conditions(prise.find("m:rules", NS))[0][:2] == ("varDemandeAgent", "IsNull")
+    refus = trouve(racine, "screens", prise.findtext("m:defaultConnector/m:targetReference", namespaces=NS))
+    assert "{!varMessageAgent}" in " ".join(textes(refus))
     souple = trouve(racine, "screens", appel.findtext("m:faultConnector/m:targetReference", namespaces=NS))
     assert [valeur(c, "fieldText") for c in souple.findall("m:fields", NS)] == [TEXTE_FINAL_SOUPLE]
     assert compte.split(".")[1] in [q.text for q in racine.iter("{%s}queriedFields" % NS["m"])]
@@ -716,6 +723,8 @@ def test_composant_agents_atelier():
     assert "refreshApex" in js and "setInterval" in js
     assert "disconnectedCallback" in js and "clearInterval" in js.split("disconnectedCallback")[1]
     assert "ShowToastEvent" in js
+    assert "this.deconnecte = true" in js and "this.deconnecte = false" in js
+    assert "if (this.deconnecte)" in js.split("ajusterMinuteur() {")[1]
     assert 'aria-live="polite"' in html
     for libelle in ("Vérifier les factures", "Préparer la relance", "Lire les réponses",
                     "L'agent se réveille (jusqu'à une minute), puis travaille."):
