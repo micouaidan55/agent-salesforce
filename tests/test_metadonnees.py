@@ -570,3 +570,117 @@ def test_verification_des_factures():
     mise_en_page = ET.parse(DEFAUT / "layouts/Facture__c-Presentation Facture.layout-meta.xml").getroot()
     champs = [i.findtext("m:field", namespaces=NS) for i in mise_en_page.iter("{%s}layoutItems" % NS["m"])]
     assert "Anomalies__c" in champs and "Verifiee_Le__c" in champs
+
+
+# --- Étape C, tâche 5 : Salesforce demande un travail au pont -------------------------------
+
+DEMANDE_CHAMPS = [
+    ("Compte__c", "Lookup"), ("Action__c", "Picklist"), ("Statut__c", "Picklist"),
+    ("Message__c", "LongTextArea"), ("Cout_USD__c", "Number"), ("Duree_S__c", "Number"),
+]
+DEMANDE_ACTIONS = [
+    ("verifier_factures", "Vérifier les factures"),
+    ("preparer_relance", "Préparer la relance"),
+    ("lire_reponses", "Lire les réponses"),
+    ("appliquer_decisions", "Appliquer les décisions"),
+    ("synchroniser", "Rejouer la matinée"),
+]
+
+
+def test_demande_agent_metadonnees():
+    objet = ET.parse(OBJETS / "Demande_Agent__c/Demande_Agent__c.object-meta.xml").getroot()
+    assert valeur(objet, "deploymentStatus") == "Deployed"
+    nom = objet.find("m:nameField", NS)
+    assert valeur(nom, "type") == "AutoNumber"
+    assert valeur(nom, "displayFormat") == "D-{00000}"
+    for nom_champ, type_attendu in DEMANDE_CHAMPS:
+        assert valeur(champ("Demande_Agent__c", nom_champ), "type") == type_attendu, nom_champ
+    assert valeur(champ("Demande_Agent__c", "Compte__c"), "referenceTo") == "Account"
+    action = champ("Demande_Agent__c", "Action__c")
+    assert [(v.findtext("m:fullName", namespaces=NS), v.findtext("m:label", namespaces=NS))
+            for v in action.findall(".//m:value", NS)] == DEMANDE_ACTIONS
+    assert valeur(action.find("m:valueSet", NS), "restricted") == "true"
+    statut = champ("Demande_Agent__c", "Statut__c")
+    assert [v.text for v in statut.findall(".//m:value/m:fullName", NS)] == [
+        "En attente", "En cours", "Terminée", "Erreur"]
+    assert valeur(champ("Demande_Agent__c", "Message__c"), "length") == "32000"
+    for nom_champ, precision, echelle in [("Cout_USD__c", "6", "4"), ("Duree_S__c", "6", "1")]:
+        racine = champ("Demande_Agent__c", nom_champ)
+        assert (valeur(racine, "precision"), valeur(racine, "scale")) == (precision, echelle), nom_champ
+    assert (DEFAUT / "tabs/Demande_Agent__c.tab-meta.xml").exists()
+    assert (DEFAUT / "layouts/Demande_Agent__c-Presentation Demande.layout-meta.xml").exists()
+    compte = ET.parse(DEFAUT / "layouts/Account-Account Layout.layout-meta.xml").getroot()
+    listes = [valeur(r, "relatedList") for r in compte.findall("m:relatedLists", NS)]
+    assert "Demande_Agent__c.Compte__c" in listes
+
+
+def test_identifiants_nommes_sans_secret():
+    externe = ET.parse(DEFAUT / "externalCredentials/Pont_Agents.externalCredential-meta.xml").getroot()
+    assert valeur(externe, "authenticationProtocol") == "Custom"
+    parametres = [(valeur(p, "parameterName"), valeur(p, "parameterType"), valeur(p, "parameterValue"))
+                  for p in externe.findall("m:externalCredentialParameters", NS)]
+    assert ("Pont", "NamedPrincipal", None) in parametres
+    # Aucune valeur de paramètre n'est écrite : la clé est saisie dans Setup.
+    assert all(v is None for _, _, v in parametres)
+
+    nomme = ET.parse(DEFAUT / "namedCredentials/Pont_Agents.namedCredential-meta.xml").getroot()
+    assert valeur(nomme, "allowMergeFieldsInHeader") == "true"
+    assert valeur(nomme, "generateAuthorizationHeader") == "false"
+    parametres = {valeur(p, "parameterName"): p for p in nomme.findall("m:namedCredentialParameters", NS)}
+    assert valeur(parametres["Url"], "parameterValue") == "https://agent-salesforce.onrender.com"
+    assert valeur(parametres["ExternalCredential"], "externalCredential") == "Pont_Agents"
+    entete = parametres["X-Cle-Pont"]
+    assert valeur(entete, "parameterType") == "HttpHeader"
+    assert valeur(entete, "parameterValue") == "{!$Credential.Pont_Agents.Cle}"
+
+    # Nulle part dans force-app la clé n'a de valeur : le paramètre « Cle » n'est jamais décrit
+    # (Michael le crée dans Setup), et le seul renvoi à la clé est la fusion $Credential.
+    for chemin in (RACINE / "force-app").rglob("*.xml"):
+        racine_xml = ET.parse(chemin).getroot()
+        for p in racine_xml.iter():
+            if p.tag.endswith("Parameters") and valeur(p, "parameterName") == "Cle":
+                raise AssertionError(f"paramètre Cle décrit dans {chemin}")
+        texte = chemin.read_text(encoding="utf-8")
+        assert texte.count("Pont_Agents.Cle") == texte.count("{!$Credential.Pont_Agents.Cle}"), chemin
+
+
+def test_permset_donne_acces_aux_demandes():
+    racine = ET.parse(DEFAUT / "permissionsets/Pont_Agents.permissionset-meta.xml").getroot()
+    classes = {valeur(c, "apexClass") for c in racine.findall("m:classAccesses", NS)}
+    assert {"AgentPont", "AgentPontAppel"} <= classes
+    objets = {valeur(o, "object"): o for o in racine.findall("m:objectPermissions", NS)}
+    assert valeur(objets["Demande_Agent__c"], "allowCreate") == "true"
+    assert valeur(objets["Demande_Agent__c"], "allowRead") == "true"
+    assert valeur(objets["Demande_Agent__c"], "allowEdit") == "true"
+    droits = {valeur(f, "field"): (valeur(f, "readable"), valeur(f, "editable"))
+              for f in racine.findall("m:fieldPermissions", NS)}
+    for nom_champ, _ in DEMANDE_CHAMPS:
+        assert droits.get(f"Demande_Agent__c.{nom_champ}") == ("true", "true"), nom_champ
+    principaux = [(valeur(p, "externalCredentialPrincipal"), valeur(p, "enabled"))
+                  for p in racine.findall("m:externalCredentialPrincipalAccesses", NS)]
+    assert principaux == [("Pont_Agents-Pont", "true")]
+    assert "Demande_Agent__c" in {valeur(t, "tab") for t in racine.findall("m:tabSettings", NS)}
+
+
+def test_classes_agent_pont():
+    classes = DEFAUT / "classes"
+    for nom in ("AgentPont", "AgentPontAppel", "AgentPont_Test"):
+        assert (classes / f"{nom}.cls").exists(), nom
+        assert valeur(ET.parse(classes / f"{nom}.cls-meta.xml").getroot(), "apiVersion") == "62.0"
+    pont = (classes / "AgentPont.cls").read_text(encoding="utf-8")
+    assert "public with sharing class AgentPont" in pont
+    assert "@InvocableMethod(label='Demander à l\\'agent'" in pont
+    assert "L'agent se réveille (jusqu'à une minute), puis travaille." in pont.replace("\\'", "'")
+    assert "WITH USER_MODE" in pont
+    appel = (classes / "AgentPontAppel.cls").read_text(encoding="utf-8")
+    assert "implements Queueable, Database.AllowsCallouts" in appel
+    assert "callout:Pont_Agents/taches" in appel
+    assert "120000" in appel
+    assert ("L'agent n'a pas répondu (le service se réveille peut-être) : réessayez dans une minute."
+            in appel.replace("\\'", "'"))
+    tests = (classes / "AgentPont_Test.cls").read_text(encoding="utf-8")
+    for nom in ("demander_cree_une_demande_en_attente", "appel_202_laisse_la_demande_au_pont",
+                "appel_500_passe_en_erreur", "exception_passe_en_erreur",
+                "compte_sans_id_agent_erreur_sans_appel", "action_inconnue_refusee",
+                "dernieres_rend_cinq_au_plus"):
+        assert f"static void {nom}(" in tests, nom

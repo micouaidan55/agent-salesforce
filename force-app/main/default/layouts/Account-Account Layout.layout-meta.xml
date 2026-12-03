@@ -386,6 +386,15 @@
         <relatedList>Reponse_Client__c.Compte__c</relatedList>
     </relatedLists>
     <relatedLists>
+        <fields>NAME</fields>
+        <fields>Action__c</fields>
+        <fields>Statut__c</fields>
+        <fields>CREATED_DATE</fields>
+        <relatedList>Demande_Agent__c.Compte__c</relatedList>
+        <sortField>CREATED_DATE</sortField>
+        <sortOrder>Desc</sortOrder>
+    </relatedLists>
+    <relatedLists>
         <fields>FULL_NAME</fields>
         <fields>CONTACT.TITLE</fields>
         <fields>CONTACT.EMAIL</fields>

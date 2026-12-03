@@ -115,6 +115,8 @@ Chiffres mesurés sur la vraie organisation :
    sf org assign permset --name Pont_Agents --target-org atelier-lumiere
    ```
 
+   Pour que Salesforce puisse appeler le pont (bouton de la fiche client, Agentforce), **saisir la clé du pont** : Setup › Identifiants nommés › onglet *Identifiants externes* › **Pont Agents** › principal **Pont** › Modifier › *Paramètres d'authentification* › Ajouter : nom `Cle`, valeur = la même que la variable `PONT_CLE` du pont. Cette valeur n'est jamais dans le dépôt ; l'identifiant nommé l'envoie dans l'en-tête `X-Cle-Pont`.
+
 4. **Installer le pont** (Python 3.12 et [uv](https://docs.astral.sh/uv/)) :
 
    ```bash
