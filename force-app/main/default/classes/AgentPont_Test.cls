@@ -231,4 +231,88 @@ private class AgentPont_Test {
         System.assertEquals('Trop de demandes à la fois : réessayez dans une minute.', dernier.message);
         System.assertEquals('Erreur', relire(dernier.demandeId).Statut__c);
     }
+
+    @IsTest
+    static void exception_inattendue_passe_en_erreur() {
+        Account a = compte('client:hotel des canuts');
+        Test.setMock(HttpCalloutMock.class, new MockPanne());
+
+        Test.startTest();
+        Id demandeId = AgentPont.lancer(a.Id, 'verifier_factures');
+        Test.stopTest();
+
+        Demande_Agent__c apres = relire(demandeId);
+        System.assertEquals('Erreur', apres.Statut__c);
+        System.assertEquals(ECHEC + ' (panne imprévue)', apres.Message__c);
+    }
+
+    private class MockPanne implements HttpCalloutMock {
+        public HttpResponse respond(HttpRequest requete) {
+            throw new MathException('panne imprévue');
+        }
+    }
+
+    private class FauxContexte implements FinalizerContext {
+        ParentJobResult resultat;
+        Exception cause;
+        FauxContexte(ParentJobResult resultat, Exception cause) {
+            this.resultat = resultat;
+            this.cause = cause;
+        }
+        public Id getAsyncApexJobId() { return null; }
+        public String getRequestId() { return 'test'; }
+        public ParentJobResult getResult() { return resultat; }
+        public Exception getException() { return cause; }
+    }
+
+    @IsTest
+    static void finalizer_clot_la_demande_restee_en_attente() {
+        Account a = compte('client:hotel des canuts');
+        Demande_Agent__c d = new Demande_Agent__c(Compte__c = a.Id, Action__c = 'verifier_factures',
+            Statut__c = 'En attente', Message__c = AgentPont.REVEIL);
+        insert d;
+        Demande_Agent__c deja = new Demande_Agent__c(Compte__c = a.Id, Action__c = 'verifier_factures',
+            Statut__c = 'En cours', Message__c = 'x');
+        insert deja;
+
+        // Réussi : on ne touche à rien (le pont écrit la suite).
+        new AgentPontAppel.Cloture(d.Id).execute(new FauxContexte(ParentJobResult.SUCCESS, null));
+        System.assertEquals('En attente', relire(d.Id).Statut__c);
+
+        // Une demande déjà reprise par le pont reste intacte.
+        new AgentPontAppel.Cloture(deja.Id).execute(
+            new FauxContexte(ParentJobResult.UNHANDLED_EXCEPTION, new MathException('x')));
+        System.assertEquals('En cours', relire(deja.Id).Statut__c);
+
+        // Échec : la demande en attente passe en erreur, avec la cause.
+        new AgentPontAppel.Cloture(d.Id).execute(
+            new FauxContexte(ParentJobResult.UNHANDLED_EXCEPTION, new MathException('limite')));
+        Demande_Agent__c apres = relire(d.Id);
+        System.assertEquals('Erreur', apres.Statut__c);
+        System.assertEquals(ECHEC + ' (limite)', apres.Message__c);
+    }
+
+    @IsTest
+    static void compte_qui_nest_pas_un_compte_refuse() {
+        Account a = compte('client:hotel des canuts');
+        Contact c = new Contact(LastName = 'Durand', AccountId = a.Id);
+        insert c;
+        Test.setMock(HttpCalloutMock.class, new FauxPont(202));
+
+        Test.startTest();
+        List<AgentPont.Resultat> resultats = AgentPont.demander(new List<AgentPont.Requete>{
+            requete(c.Id, 'verifier_factures'), requete(a.Id, 'verifier_factures')});
+        Test.stopTest();
+
+        System.assertEquals('Ce client est introuvable.', resultats[0].message);
+        System.assertEquals(null, resultats[0].demandeId);
+        System.assertNotEquals(null, resultats[1].demandeId, 'Le reste du lot passe');
+        System.assertEquals(1, [SELECT COUNT() FROM Demande_Agent__c]);
+        try {
+            AgentPont.lancer(c.Id, 'appliquer_decisions');
+            System.assert(false, 'Un contact n\'est pas un client');
+        } catch (AuraHandledException e) {
+            System.assertEquals('Ce client est introuvable.', e.getMessage());
+        }
+    }
 }

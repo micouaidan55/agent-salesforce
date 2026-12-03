@@ -17,7 +17,34 @@ public with sharing class AgentPontAppel implements Queueable, Database.AllowsCa
         this.demandeId = demandeId;
     }
 
+    // Filet de sécurité : si le travail s'arrête sans réussir (limite dépassée, erreur non prévue),
+    // une demande restée « En attente » passe en « Erreur ». Un travail réussi n'y touche pas :
+    // le pont écrit lui-même la suite.
+    public class Cloture implements Finalizer {
+        private final Id demandeId;
+
+        public Cloture(Id demandeId) {
+            this.demandeId = demandeId;
+        }
+
+        public void execute(FinalizerContext contexte) {
+            if (contexte.getResult() == ParentJobResult.SUCCESS) {
+                return;
+            }
+            List<Demande_Agent__c> encore = [SELECT Id FROM Demande_Agent__c
+                                             WHERE Id = :demandeId AND Statut__c = 'En attente'];
+            if (encore.isEmpty()) {
+                return;
+            }
+            Exception cause = contexte.getException();
+            String detail = cause == null ? '' : ' (' + cause.getMessage() + ')';
+            update new Demande_Agent__c(Id = demandeId, Statut__c = 'Erreur',
+                Message__c = (ECHEC + detail).left(MESSAGE_MAX));
+        }
+    }
+
     public void execute(QueueableContext contexte) {
+        System.attachFinalizer(new Cloture(demandeId));
         List<Demande_Agent__c> trouvees = [SELECT Id, Action__c, Compte__c, Compte__r.Id_Agent__c
                                            FROM Demande_Agent__c WHERE Id = :demandeId];
         if (trouvees.isEmpty()) {
@@ -50,6 +77,9 @@ public with sharing class AgentPontAppel implements Queueable, Database.AllowsCa
                 clore(ECHEC + ' (code ' + reponse.getStatusCode() + ')');
             }
         } catch (CalloutException e) {
+            clore(ECHEC + ' (' + e.getMessage() + ')');
+        } catch (Exception e) {
+            // Toute autre panne : la demande ne reste pas « En attente » pour toujours.
             clore(ECHEC + ' (' + e.getMessage() + ')');
         }
     }

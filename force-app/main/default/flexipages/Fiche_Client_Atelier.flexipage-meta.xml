@@ -69,6 +69,12 @@
     <flexiPageRegions>
         <itemInstances>
             <componentInstance>
+                <componentName>c:agentsAtelier</componentName>
+                <identifier>c_agentsAtelier</identifier>
+            </componentInstance>
+        </itemInstances>
+        <itemInstances>
+            <componentInstance>
                 <componentName>c:chronologieClient</componentName>
                 <identifier>c_chronologieClient</identifier>
             </componentInstance>

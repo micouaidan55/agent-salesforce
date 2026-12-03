@@ -1,5 +1,33 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Flow xmlns="http://soap.sforce.com/2006/04/metadata">
+    <actionCalls>
+        <name>Appliquer_les_decisions</name>
+        <label>Appliquer les décisions</label>
+        <locationX>176</locationX>
+        <locationY>760</locationY>
+        <actionName>AgentPont</actionName>
+        <actionType>apex</actionType>
+        <connector>
+            <targetReference>Ecran_final</targetReference>
+        </connector>
+        <faultConnector>
+            <targetReference>Ecran_final_souple</targetReference>
+        </faultConnector>
+        <flowTransactionModel>CurrentTransaction</flowTransactionModel>
+        <inputParameters>
+            <name>action</name>
+            <value>
+                <stringValue>appliquer_decisions</stringValue>
+            </value>
+        </inputParameters>
+        <inputParameters>
+            <name>compteId</name>
+            <value>
+                <elementReference>Relance.Compte__c</elementReference>
+            </value>
+        </inputParameters>
+        <storeOutputAutomatically>false</storeOutputAutomatically>
+    </actionCalls>
     <apiVersion>62.0</apiVersion>
     <description>Relire une relance, puis décider : approuver, reporter ou annuler.</description>
     <environments>Default</environments>
@@ -178,6 +206,7 @@
         <queriedFields>Factures__c</queriedFields>
         <queriedFields>Raison_Controle__c</queriedFields>
         <queriedFields>Id_Agent__c</queriedFields>
+        <queriedFields>Compte__c</queriedFields>
     </recordLookups>
     <recordUpdates>
         <name>Enregistrer_la_decision</name>
@@ -188,7 +217,7 @@
             <targetReference>Ecran_echec</targetReference>
         </faultConnector>
         <connector>
-            <targetReference>Ecran_final</targetReference>
+            <targetReference>Appliquer_les_decisions</targetReference>
         </connector>
         <filterLogic>and</filterLogic>
         <filters>
@@ -407,7 +436,23 @@
         <allowPause>false</allowPause>
         <fields>
             <name>Message_final</name>
-            <fieldText>&lt;p&gt;Décision enregistrée. Le pont la fera contrôler par agent-relances au prochain passage.&lt;/p&gt;</fieldText>
+            <fieldText>&lt;p&gt;Décision enregistrée : l&apos;agent l&apos;applique, le statut change d&apos;ici une à deux minutes.&lt;/p&gt;</fieldText>
+            <fieldType>DisplayText</fieldType>
+        </fields>
+        <showFooter>true</showFooter>
+        <showHeader>true</showHeader>
+    </screens>
+    <screens>
+        <name>Ecran_final_souple</name>
+        <label>Décision enregistrée, agent non appelé</label>
+        <locationX>440</locationX>
+        <locationY>760</locationY>
+        <allowBack>false</allowBack>
+        <allowFinish>true</allowFinish>
+        <allowPause>false</allowPause>
+        <fields>
+            <name>Message_final_souple</name>
+            <fieldText>&lt;p&gt;Décision enregistrée, mais l&apos;appel à l&apos;agent a échoué : utilisez « Appliquer les décisions » plus tard.&lt;/p&gt;</fieldText>
             <fieldType>DisplayText</fieldType>
         </fields>
         <showFooter>true</showFooter>

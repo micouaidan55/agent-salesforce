@@ -215,6 +215,24 @@ def textes(racine):
     return [e.text for e in racine.iter() if e.text and e.text.strip()]
 
 
+TEXTE_FINAL = "<p>Décision enregistrée : l'agent l'applique, le statut change d'ici une à deux minutes.</p>"
+TEXTE_FINAL_SOUPLE = ("<p>Décision enregistrée, mais l'appel à l'agent a échoué : "
+                      "utilisez « Appliquer les décisions » plus tard.</p>")
+
+
+def verifie_appel_pont(racine, compte):
+    appel = trouve(racine, "actionCalls", "Appliquer_les_decisions")
+    assert valeur(appel, "actionName") == "AgentPont"
+    assert valeur(appel, "actionType") == "apex"
+    entrees = {valeur(i, "name"): i.find("m:value", NS) for i in appel.findall("m:inputParameters", NS)}
+    assert entrees["action"].findtext("m:stringValue", namespaces=NS) == "appliquer_decisions"
+    assert entrees["compteId"].findtext("m:elementReference", namespaces=NS) == compte
+    assert appel.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_final"
+    souple = trouve(racine, "screens", appel.findtext("m:faultConnector/m:targetReference", namespaces=NS))
+    assert [valeur(c, "fieldText") for c in souple.findall("m:fields", NS)] == [TEXTE_FINAL_SOUPLE]
+    assert compte.split(".")[1] in [q.text for q in racine.iter("{%s}queriedFields" % NS["m"])]
+
+
 def trouve(racine, balise, nom):
     for e in racine.findall(f"m:{balise}", NS):
         if valeur(e, "name") == nom:
@@ -291,15 +309,15 @@ def test_flow_decider():
     vide = ecrits["Raison_Controle__c"].findtext("m:elementReference", namespaces=NS)
     assert vide == "varVide"
     assert not [a for a in racine.iter("{%s}assignToReference" % NS["m"]) if a.text == vide]
-    assert maj.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_final"
+    assert maj.findtext("m:connector/m:targetReference", namespaces=NS) == "Appliquer_les_decisions"
     echec = trouve(racine, "screens", maj.findtext("m:faultConnector/m:targetReference", namespaces=NS))
     assert [valeur(c, "fieldText") for c in echec.findall("m:fields", NS)] == [
         "<p>L'enregistrement a échoué : {!$Flow.FaultMessage}</p>"]
 
-    # écran final
+    # l'action Apex part après la mise à jour ; écran final
+    verifie_appel_pont(racine, "Relance.Compte__c")
     final = trouve(racine, "screens", "Ecran_final")
-    assert [valeur(c, "fieldText") for c in final.findall("m:fields", NS)] == [
-        "<p>Décision enregistrée. Le pont la fera contrôler par agent-relances au prochain passage.</p>"]
+    assert [valeur(c, "fieldText") for c in final.findall("m:fields", NS)] == [TEXTE_FINAL]
 
 
 def test_flow_bloquee():
@@ -535,7 +553,10 @@ def test_flow_decider_reponse():
     assert "Accord par téléphone" in decisions_posees and "Écarter" in decisions_posees
     echec = trouve(racine, "screens", maj.findtext("m:faultConnector/m:targetReference", namespaces=NS))
     assert "{!$Flow.FaultMessage}" in " ".join(textes(echec))
-    assert maj.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_final"
+    assert maj.findtext("m:connector/m:targetReference", namespaces=NS) == "Appliquer_les_decisions"
+    verifie_appel_pont(racine, "Reponse.Compte__c")
+    final = trouve(racine, "screens", "Ecran_final")
+    assert [valeur(c, "fieldText") for c in final.findall("m:fields", NS)] == [TEXTE_FINAL]
 
 
 def test_action_decider_reponse():
@@ -683,4 +704,46 @@ def test_classes_agent_pont():
                 "appel_500_passe_en_erreur", "exception_passe_en_erreur",
                 "compte_sans_id_agent_erreur_sans_appel", "action_inconnue_refusee",
                 "dernieres_rend_cinq_au_plus"):
+        assert f"static void {nom}(" in tests, nom
+
+
+def test_composant_agents_atelier():
+    lwc = DEFAUT / "lwc/agentsAtelier"
+    js = (lwc / "agentsAtelier.js").read_text(encoding="utf-8")
+    html = (lwc / "agentsAtelier.html").read_text(encoding="utf-8")
+    assert "@salesforce/apex/AgentPont.lancer" in js
+    assert "@salesforce/apex/AgentPont.dernieres" in js
+    assert "refreshApex" in js and "setInterval" in js
+    assert "disconnectedCallback" in js and "clearInterval" in js.split("disconnectedCallback")[1]
+    assert "ShowToastEvent" in js
+    assert 'aria-live="polite"' in html
+    for libelle in ("Vérifier les factures", "Préparer la relance", "Lire les réponses",
+                    "L'agent se réveille (jusqu'à une minute), puis travaille."):
+        assert libelle.replace("'", "&#39;") in html + js or libelle in html + js, libelle
+    meta = ET.parse(lwc / "agentsAtelier.js-meta.xml").getroot()
+    assert valeur(meta, "isExposed") == "true"
+    assert valeur(meta, "apiVersion") == "62.0"
+    assert "lightning__RecordPage" in textes(meta)
+    assert [o.text for o in meta.iter("{%s}object" % NS["m"])] == ["Account"]
+
+
+def test_page_du_compte_contient_agents_au_dessus_de_la_chronologie():
+    racine = ET.parse(DEFAUT / "flexipages/Fiche_Client_Atelier.flexipage-meta.xml").getroot()
+    composants = [c.text for c in racine.iter("{%s}componentName" % NS["m"])]
+    assert "c:agentsAtelier" in composants
+    assert composants.index("c:agentsAtelier") < composants.index("c:chronologieClient")
+
+
+def test_durcissement_agent_pont():
+    classes = DEFAUT / "classes"
+    appel = (classes / "AgentPontAppel.cls").read_text(encoding="utf-8")
+    assert "catch (Exception" in appel
+    assert "System.attachFinalizer" in appel
+    assert "Finalizer" in appel
+    pont = (classes / "AgentPont.cls").read_text(encoding="utf-8")
+    assert "Account.SObjectType" in pont
+    assert "Ce client est introuvable." in pont
+    tests = (classes / "AgentPont_Test.cls").read_text(encoding="utf-8")
+    for nom in ("exception_inattendue_passe_en_erreur", "finalizer_clot_la_demande_restee_en_attente",
+                "compte_qui_nest_pas_un_compte_refuse"):
         assert f"static void {nom}(" in tests, nom

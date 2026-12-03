@@ -6,6 +6,7 @@ public with sharing class AgentPont {
     public static final String REVEIL = 'L\'agent se réveille (jusqu\'à une minute), puis travaille.';
     public static final String INCONNUE = 'Action inconnue.';
     public static final String SANS_CLIENT = 'Cette action demande un client.';
+    public static final String INTROUVABLE = 'Ce client est introuvable.';
     public static final String TROP = 'Trop de demandes à la fois : réessayez dans une minute.';
 
     // Les cinq actions que le pont connaît ; les trois premières portent sur un client.
@@ -42,6 +43,10 @@ public with sharing class AgentPont {
         }
         if (compteId == null && AVEC_CLIENT.contains(action)) {
             return SANS_CLIENT;
+        }
+        // Un identifiant d'un autre objet ferait échouer tout le lot à l'insertion.
+        if (compteId != null && compteId.getSObjectType() != Account.SObjectType) {
+            return INTROUVABLE;
         }
         return null;
     }

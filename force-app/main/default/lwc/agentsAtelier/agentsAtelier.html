@@ -1,0 +1,41 @@
+<template>
+    <lightning-card title="Agents" icon-name="standard:bot">
+        <div class="slds-var-p-horizontal_medium">
+            <div class="slds-button-group" role="group" aria-label="Demander un travail à l'agent">
+                <lightning-button label="Vérifier les factures" data-action="verifier_factures" onclick={demander} disabled={boutonsInactifs}></lightning-button>
+                <lightning-button label="Préparer la relance" data-action="preparer_relance" onclick={demander} disabled={boutonsInactifs}></lightning-button>
+                <lightning-button label="Lire les réponses" data-action="lire_reponses" onclick={demander} disabled={boutonsInactifs}></lightning-button>
+            </div>
+
+            <div class="slds-var-m-top_small" aria-live="polite">
+                <template if:true={enAttente}>
+                    <p class="slds-text-color_weak">L'agent se réveille (jusqu'à une minute), puis travaille.</p>
+                </template>
+                <template if:true={suiviArrete}>
+                    <p class="slds-text-color_weak">Le suivi automatique est arrêté : actualisez la page pour voir la suite.</p>
+                </template>
+                <template if:true={erreur}>
+                    <p class="slds-text-color_error">Les demandes n'ont pas pu être chargées.</p>
+                </template>
+                <template if:true={vide}>
+                    <p>Aucune demande pour ce client.</p>
+                </template>
+            </div>
+
+            <ul class="slds-var-m-top_small" aria-label="Dernières demandes">
+                <template for:each={lignes} for:item="ligne">
+                    <li key={ligne.id} class="slds-var-m-bottom_small">
+                        <p>
+                            <strong>{ligne.numero}</strong> · {ligne.action}
+                            <lightning-badge label={ligne.statut} class={ligne.classeStatut}></lightning-badge>
+                        </p>
+                        <p class="slds-text-color_weak">{ligne.message}</p>
+                        <template if:true={ligne.cout}>
+                            <p class="slds-text-color_weak">Coût : {ligne.cout}</p>
+                        </template>
+                    </li>
+                </template>
+            </ul>
+        </div>
+    </lightning-card>
+</template>
