@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date
 
-from agent_relances.models import ReplyStatus
+from agent_relances.models import PlanStatus, ReplyStatus
 from agent_relances.replies.process import confirm_reply, dismiss_reply, record_agreement
 
 from agent_salesforce.config import ENTREPRISE
@@ -81,9 +81,18 @@ def _rattrapage(d: DecisionReponse, reponse: dict) -> tuple[ResultatReponse, str
         raison = (f"Déjà « {statut} » dans agent-relances avant votre décision « {d.choix} » : "
                   "elle n'a pas pu être appliquée.")
         message = f"{d.reference} : {raison}"
-    # « Appliquée » sans décision : la règle Appliquee_Seulement_Si_Decidee refuserait la mise à jour.
-    decision = CONFIRMER if reponse["status"] == ReplyStatus.APPLIED else None
-    return ResultatReponse(d.reference, statut, raison, True, decision), message
+    # Le choix n'est jamais vide ici : Decision__c reste celle de l'humain, la règle Appliquee_Seulement_Si_Decidee
+    # (qui ne refuse qu'une décision vide) l'accepte ; la raison explique l'écart.
+    return ResultatReponse(d.reference, statut, raison, True), message
+
+
+def _accord_rattrape(d: DecisionReponse, plan, erreurs: list[str]) -> tuple[ResultatReponse, str]:
+    """Accord refusé sur une réponse déjà confirmée (double accord, échéancier déjà actif ou annulé) : elle reste
+    « Appliquée », sinon le prochain rejeu perdrait la confirmation et l'échéancier. La décision dit ce qui est vrai."""
+    actif = plan is not None and plan.status == PlanStatus.ACTIVE
+    raison = "\n".join(erreurs)
+    resultat = ResultatReponse(d.reference, APPLIQUEE, raison, True, ACCORD if actif else CONFIRMER)
+    return resultat, f"{d.reference} : accord non appliqué, réponse déjà confirmée ({raison})"
 
 
 def _bloquee(d: DecisionReponse, erreurs: list[str]) -> ResultatReponse:
@@ -109,9 +118,17 @@ def _appliquer_une(d: DecisionReponse, reponse: dict, source, store, recovery, c
     if d.choix == ACCORD:
         plan = recovery.open_plan_for(reponse["client_key"]) if reponse["client_key"] else None
         if plan is None:
-            return _bloquee(d, ["Aucun échéancier proposé à activer pour ce client."])
-        erreurs = record_agreement(plan.id, store, recovery, source, chemins.boite_envoi, api, ENTREPRISE, aujourd_hui)
-        return _bloquee(d, erreurs) if erreurs else ResultatReponse(d.reference, APPLIQUEE, None, decision=ACCORD)
+            erreurs = ["Aucun échéancier proposé à activer pour ce client."]
+        else:
+            erreurs = record_agreement(plan.id, store, recovery, source, chemins.boite_envoi, api, ENTREPRISE,
+                                       aujourd_hui)
+        if not erreurs:
+            return ResultatReponse(d.reference, APPLIQUEE, None, decision=ACCORD)
+        if reponse["status"] == ReplyStatus.APPLIED:
+            resultat, message = _accord_rattrape(d, plan, erreurs)
+            avertissements.append(message)
+            return resultat
+        return _bloquee(d, erreurs)
     return _bloquee(d, ["Décision absente : utilisez le bouton Décider."])
 
 

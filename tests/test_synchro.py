@@ -422,7 +422,12 @@ def reponse_sf(crm, ref):
 def pauses(config):
     from agent_salesforce.espace import chemins
     from agent_salesforce.sources import bases_relances
-    return bases_relances(chemins(config))[2].list_active_holds(config.date)
+    source, _, recovery = bases_relances(chemins(config))
+    try:
+        return recovery.list_active_holds(config.date)
+    finally:
+        recovery._conn.close()  # noqa: SLF001
+        source._conn.close()  # noqa: SLF001
 
 
 def test_appliquer_decisions_traite_les_reponses(demo_reponses):

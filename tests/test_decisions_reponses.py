@@ -37,14 +37,27 @@ def espace(tmp_path, monkeypatch):
     return espace_neuf(tmp_path / "espace", monkeypatch)
 
 
+def lire_recovery(chemins, lecture):
+    """Lit agent-relances puis ferme les connexions (aucun ResourceWarning)."""
+    source, _, recovery = bases_relances(chemins)
+    try:
+        return lecture(recovery)
+    finally:
+        recovery._conn.close()  # noqa: SLF001
+        source._conn.close()  # noqa: SLF001
+
+
 def reponse_agent(chemins, reference):
-    _, _, recovery = bases_relances(chemins)
     message_id = reference.removeprefix("reponse:")
-    return next(r for r in recovery.list_replies() if r["message_id"] == message_id)
+    return lire_recovery(chemins, lambda rec: next(r for r in rec.list_replies() if r["message_id"] == message_id))
 
 
-def recovery_de(chemins):
-    return bases_relances(chemins)[2]
+def pauses(chemins):
+    return lire_recovery(chemins, lambda rec: rec.list_active_holds(JOUR))
+
+
+def plan_de(chemins, cle):
+    return lire_recovery(chemins, lambda rec: rec.open_plan_for(cle))
 
 
 def confirmer(reference, mensualites=None, motif=None):
@@ -56,15 +69,15 @@ def test_confirmer_un_report_applique(espace):
     assert avertissements == []
     assert resultats == [ResultatReponse(PROMESSE, "Appliquée", None)]
     assert reponse_agent(espace, PROMESSE)["status"] == ReplyStatus.APPLIED
-    pauses = recovery_de(espace).list_active_holds(JOUR)
-    assert [(p["client_key"], p["kind"]) for p in pauses] == [("bistrot saint-paul", "report")]
+    actives = pauses(espace)
+    assert [(p["client_key"], p["kind"]) for p in actives] == [("bistrot saint-paul", "report")]
 
 
 def test_confirmer_echeancier_depose_un_brouillon(espace):
     resultats, _ = appliquer_reponses([confirmer(ECHEANCIER)], espace, JOUR, None)
     assert resultats[0].statut == "Appliquée"
     assert len(list(espace.boite_envoi.glob("*.eml"))) == 1  # brouillon de secours : api=None
-    plan = recovery_de(espace).open_plan_for("galerie nova")
+    plan = plan_de(espace, "galerie nova")
     assert plan is not None and plan.status == PlanStatus.PROPOSED
 
 
@@ -83,7 +96,7 @@ def test_reponse_suspecte_jamais_confirmee(espace):
         assert resultats == [ResultatReponse(
             FRAUDE, "Bloquée par le contrôle", "Réponse suspecte : jamais confirmée automatiquement.")]
     assert reponse_agent(espace, FRAUDE)["status"] == ReplyStatus.TO_REVIEW
-    assert recovery_de(espace).list_active_holds(JOUR) == []
+    assert pauses(espace) == []
 
 
 def test_ecarter(espace):
@@ -107,7 +120,7 @@ def test_accord_par_telephone_apres_confirmation_active(espace):
     assert avertissements == []
     assert [r.statut for r in resultats] == ["Appliquée", "Appliquée"]
     assert resultats[1].decision == "Accord par téléphone"
-    plan = recovery_de(espace).open_plan_for("galerie nova")
+    plan = plan_de(espace, "galerie nova")
     assert plan.status == PlanStatus.ACTIVE
     assert len(list(espace.boite_envoi.glob("*.eml"))) == 2  # proposition puis confirmation
 
@@ -116,9 +129,9 @@ def test_double_confirmation_rattrapee(espace):
     appliquer_reponses([confirmer(PROMESSE)], espace, JOUR, None)
     resultats, avertissements = appliquer_reponses([confirmer(PROMESSE)], espace, JOUR, None)
     r = resultats[0]
-    assert r.rattrape and r.statut == "Appliquée" and r.decision == "Confirmer"
+    assert r.rattrape and r.statut == "Appliquée" and r.decision is None and r.raison is None
     assert len(avertissements) == 1 and PROMESSE in avertissements[0]
-    assert len(recovery_de(espace).list_active_holds(JOUR)) == 1  # appliquée une seule fois
+    assert len(pauses(espace)) == 1  # appliquée une seule fois
 
 
 def test_ecarter_une_reponse_deja_appliquee_rattrape(espace):
@@ -126,8 +139,29 @@ def test_ecarter_une_reponse_deja_appliquee_rattrape(espace):
     resultats, avertissements = appliquer_reponses(
         [DecisionReponse(PROMESSE, "Écarter", None, None)], espace, JOUR, None)
     r = resultats[0]
-    assert r.rattrape and r.statut == "Appliquée" and r.decision == "Confirmer" and r.raison
-    assert avertissements
+    assert r.rattrape and r.statut == "Appliquée" and r.decision is None  # la décision de l'humain reste
+    assert "Écarter" in r.raison and avertissements
+
+
+def test_double_accord_reste_applique(espace):
+    accord = DecisionReponse(ECHEANCIER, "Accord par téléphone", None, None)
+    appliquer_reponses([confirmer(ECHEANCIER), accord], espace, JOUR, None)
+    resultats, avertissements = appliquer_reponses([accord], espace, JOUR, None)
+    r = resultats[0]
+    assert (r.statut, r.rattrape, r.decision) == ("Appliquée", True, "Accord par téléphone")
+    assert "déjà actif" in r.raison and len(avertissements) == 1
+    assert plan_de(espace, "galerie nova").status == PlanStatus.ACTIVE
+    fiche = fiches_de_retour_reponses(resultats)[0]
+    assert fiche.champs["Decision__c"] == "Accord par téléphone" and fiche.champs["Statut__c"] == "Appliquée"
+
+
+def test_accord_rate_sur_reponse_confirmee_garde_la_confirmation(espace):
+    appliquer_reponses([confirmer(PROMESSE)], espace, JOUR, None)  # report confirmé, aucun échéancier
+    resultats, _ = appliquer_reponses([DecisionReponse(PROMESSE, "Accord par téléphone", None, None)],
+                                      espace, JOUR, None)
+    r = resultats[0]
+    assert (r.statut, r.rattrape, r.decision) == ("Appliquée", True, "Confirmer")
+    assert r.raison == "Aucun échéancier proposé à activer pour ce client."
 
 
 def test_reponse_introuvable_avertit(espace):
@@ -192,8 +226,8 @@ def test_reappliquer_apres_remise_a_zero(espace, tmp_path, monkeypatch):
         (ECHEANCIER, "Appliquée", False), (ECHEANCIER, "Appliquée", False),  # confirmation puis accord
     ]
     assert reponse_agent(neuf, CONTESTATION)["status"] == ReplyStatus.DISMISSED
-    assert recovery_de(neuf).open_plan_for("galerie nova").status == PlanStatus.ACTIVE
-    assert len(recovery_de(neuf).list_active_holds(JOUR)) == 1
+    assert plan_de(neuf, "galerie nova").status == PlanStatus.ACTIVE
+    assert len(pauses(neuf)) == 1
 
 
 def test_fiche_de_retour_bloquee_vide_la_decision():
