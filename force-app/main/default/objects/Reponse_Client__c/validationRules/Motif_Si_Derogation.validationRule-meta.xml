@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Motif_Si_Derogation</fullName>
+    <active>true</active>
+    <description>Au-delà de 4 mensualités, il faut un motif.</description>
+    <errorConditionFormula>Mensualites__c &gt; 4 &amp;&amp; ISBLANK(Motif_Derogation__c)</errorConditionFormula>
+    <errorDisplayField>Motif_Derogation__c</errorDisplayField>
+    <errorMessage>Au-delà de 4 mensualités, écrivez le motif de la dérogation.</errorMessage>
+</ValidationRule>

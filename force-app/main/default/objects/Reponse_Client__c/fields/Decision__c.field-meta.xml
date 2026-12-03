@@ -3,7 +3,7 @@
     <fullName>Decision__c</fullName>
     <required>false</required>
     <valueSet>
-        <restricted>false</restricted>
+        <restricted>true</restricted>
         <valueSetDefinition>
             <sorted>false</sorted>
             <value>

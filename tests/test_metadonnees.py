@@ -427,3 +427,124 @@ def test_reponse_client_permset_lecture_et_modification():
     objets = {o.find("m:object", NS).text for o in racine.findall("m:objectPermissions", NS)}
     assert "Reponse_Client__c" in objets
     assert "Reponse_Client__c" in {t.find("m:tab", NS).text for t in racine.findall("m:tabSettings", NS)}
+
+
+def regle_reponse(nom):
+    chemin = OBJETS / "Reponse_Client__c/validationRules" / f"{nom}.validationRule-meta.xml"
+    assert chemin.exists(), f"règle absente : {chemin}"
+    return ET.parse(chemin).getroot()
+
+
+def test_decision_de_reponse_restreinte():
+    assert valeur(champ("Reponse_Client__c", "Decision__c").find(".//m:valueSet", NS), "restricted") == "true"
+
+
+def test_regles_de_validation_des_reponses():
+    attendues = {
+        "Pas_De_Decision_Si_Suspecte": (
+            'Suspecte__c && NOT(ISBLANK(TEXT(Decision__c)))',
+            "Une réponse suspecte n'est jamais confirmée : traitez-la à la main."),
+        "Appliquee_Seulement_Si_Decidee": (
+            'AND(NOT(ISNEW()), ISCHANGED(Statut__c), ISPICKVAL(Statut__c, "Appliquée"), ISBLANK(TEXT(Decision__c)))',
+            "Une réponse ne passe à Appliquée qu'après une décision."),
+        "Motif_Si_Derogation": (
+            'Mensualites__c > 4 && ISBLANK(Motif_Derogation__c)',
+            "Au-delà de 4 mensualités, écrivez le motif de la dérogation."),
+    }
+    for nom, (formule, message) in attendues.items():
+        racine = regle_reponse(nom)
+        assert valeur(racine, "active") == "true", nom
+        assert valeur(racine, "errorConditionFormula") == formule, nom
+        assert valeur(racine, "errorMessage") == message, nom
+
+
+def test_flow_decider_reponse():
+    racine = flux("Decider_Reponse")
+    assert valeur(racine, "processType") == "Flow"
+    assert valeur(racine, "status") == "Active"
+    assert valeur(racine, "apiVersion") == "62.0"
+    assert valeur(trouve(racine, "variables", "recordId"), "isInput") == "true"
+    assert valeur(trouve(racine, "variables", "Reponse"), "objectType") == "Reponse_Client__c"
+    assert valeur(trouve(racine, "recordLookups", "Lire_la_reponse"), "object") == "Reponse_Client__c"
+
+    # garde d'entrée : deux cas, sinon écran « ne se décide pas ici »
+    garde = trouve(racine, "decisions", "Peut_se_decider")
+    regles = {valeur(r, "name"): r for r in garde.findall("m:rules", NS)}
+    normal = regles["A_decider"]
+    assert valeur(normal, "conditionLogic") == "(1 OR 2) AND 3 AND 4"
+    assert [c[2] for c in conditions(normal)[:2]] == ["À décider", "Bloquée par le contrôle"]
+    assert [c[:2] for c in conditions(normal)] == [
+        ("Reponse.Statut__c", "EqualTo"), ("Reponse.Statut__c", "EqualTo"),
+        ("Reponse.Suspecte__c", "EqualTo"), ("Reponse.Id_Agent__c", "IsNull")]
+    assert normal.findall("m:conditions", NS)[2].findtext("m:rightValue/m:booleanValue", namespaces=NS) == "false"
+    assert normal.findall("m:conditions", NS)[3].findtext("m:rightValue/m:booleanValue", namespaces=NS) == "false"
+    assert normal.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_lire"
+    tel = regles["Accord_telephone"]
+    assert valeur(tel, "conditionLogic") == "1 AND 2 AND 3"
+    assert conditions(tel) == [
+        ("Reponse.Statut__c", "EqualTo", "Appliquée"),
+        ("Reponse.Action_Proposee__c", "EqualTo", "Proposer un échéancier"),
+        ("Reponse.Id_Agent__c", "IsNull", None)]
+    assert tel.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_accord"
+    refus = trouve(racine, "screens", garde.findtext("m:defaultConnector/m:targetReference", namespaces=NS))
+    texte = " ".join(textes(refus))
+    assert "Cette réponse ne se décide pas ici" in texte
+    assert "{!Reponse.Statut__c}" in texte
+
+    # écran 1 : Confirmer / Écarter, mensualités 2 à 12, motif au-delà de 4
+    lire = trouve(racine, "screens", "Ecran_lire")
+    radio = champ_ecran(lire, "Decision_choisie")
+    refs = [r.text for r in radio.findall("m:choiceReferences", NS)]
+    assert [trouve(racine, "choices", r).findtext("m:value/m:stringValue", namespaces=NS)
+            for r in refs] == ["Confirmer", "Écarter"]
+    mens = champ_ecran(lire, "Mensualites")
+    assert valeur(mens, "isRequired") in (None, "false")  # vide = « le code choisit »
+    assert mens.find("m:defaultValue", NS) is None
+    formule = mens.findtext("m:validationRule/m:formulaExpression", namespaces=NS)
+    assert ">= 2" in formule and "<= 12" in formule and "ISBLANK" in formule
+    assert conditions(mens.find("m:visibilityRule", NS))[0] == ("Decision_choisie", "EqualTo", "Confirmer")
+    assert ("Reponse.Action_Proposee__c", "EqualTo", "Proposer un échéancier") in conditions(
+        mens.find("m:visibilityRule", NS))
+    motif = champ_ecran(lire, "Motif")
+    assert conditions(motif.find("m:visibilityRule", NS))[1][:2] == ("Mensualites", "GreaterThan")
+    assert "TRIM" in motif.findtext("m:validationRule/m:formulaExpression", namespaces=NS)
+
+    # écran accord par téléphone : un seul choix
+    accord = champ_ecran(trouve(racine, "screens", "Ecran_accord"), "Decision_accord")
+    refs = [r.text for r in accord.findall("m:choiceReferences", NS)]
+    assert [trouve(racine, "choices", r).findtext("m:value/m:stringValue", namespaces=NS)
+            for r in refs] == ["Accord par téléphone"]
+
+    # mise à jour
+    maj = trouve(racine, "recordUpdates", "Enregistrer_la_decision")
+    assert valeur(maj, "object") == "Reponse_Client__c"
+    ecrits = {valeur(i, "field"): i.find("m:value", NS) for i in maj.findall("m:inputAssignments", NS)}
+    assert ecrits["Statut__c"].findtext("m:stringValue", namespaces=NS) == "Décision enregistrée"
+    assert ecrits["Decision__c"].findtext("m:elementReference", namespaces=NS) == "varDecision"
+    assert ecrits["Mensualites__c"].findtext("m:elementReference", namespaces=NS) == "varMensualites"
+    assert ecrits["Motif_Derogation__c"].findtext("m:elementReference", namespaces=NS) == "varMotif"
+    vide = ecrits["Raison_Controle__c"].findtext("m:elementReference", namespaces=NS)
+    assert vide == "varVide"
+    assert not [a for a in racine.iter("{%s}assignToReference" % NS["m"]) if a.text == vide]
+    decisions_posees = [a.findtext("m:value/m:stringValue", namespaces=NS)
+                        for a in racine.iter("{%s}assignmentItems" % NS["m"])
+                        if valeur(a, "assignToReference") == "varDecision"]
+    assert "Accord par téléphone" in decisions_posees and "Écarter" in decisions_posees
+    echec = trouve(racine, "screens", maj.findtext("m:faultConnector/m:targetReference", namespaces=NS))
+    assert "{!$Flow.FaultMessage}" in " ".join(textes(echec))
+    assert maj.findtext("m:connector/m:targetReference", namespaces=NS) == "Ecran_final"
+
+
+def test_action_decider_reponse():
+    chemin = DEFAUT / "quickActions/Reponse_Client__c.Decider.quickAction-meta.xml"
+    assert chemin.exists()
+    racine = ET.parse(chemin).getroot()
+    assert valeur(racine, "type") == "Flow"
+    assert valeur(racine, "flowDefinition") == "Decider_Reponse"
+    mise_en_page = ET.parse(DEFAUT / "layouts/Reponse_Client__c-Presentation Reponse.layout-meta.xml").getroot()
+    listes = mise_en_page.findall("m:platformActionList/m:platformActionListItems", NS)
+    assert [(valeur(i, "actionName"), valeur(i, "actionType")) for i in listes] == [
+        ("Reponse_Client__c.Decider", "QuickAction")]
+    champs = {valeur(i, "field"): valeur(i, "behavior") for i in mise_en_page.iter("{%s}layoutItems" % NS["m"])}
+    for nom, _ in REPONSE_CHAMPS:
+        assert champs[nom] == "Readonly", nom

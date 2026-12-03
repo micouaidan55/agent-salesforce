@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Appliquee_Seulement_Si_Decidee</fullName>
+    <active>true</active>
+    <description>Une réponse ne devient Appliquée qu'après une décision.</description>
+    <errorConditionFormula>AND(NOT(ISNEW()), ISCHANGED(Statut__c), ISPICKVAL(Statut__c, "Appliquée"), ISBLANK(TEXT(Decision__c)))</errorConditionFormula>
+    <errorDisplayField>Statut__c</errorDisplayField>
+    <errorMessage>Une réponse ne passe à Appliquée qu'après une décision.</errorMessage>
+</ValidationRule>
