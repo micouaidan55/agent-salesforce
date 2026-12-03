@@ -85,6 +85,20 @@
                 <stringValue>Accord par téléphone</stringValue>
             </value>
         </assignmentItems>
+        <assignmentItems>
+            <assignToReference>varMensualites</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>Reponse.Mensualites__c</elementReference>
+            </value>
+        </assignmentItems>
+        <assignmentItems>
+            <assignToReference>varMotif</assignToReference>
+            <operator>Assign</operator>
+            <value>
+                <elementReference>Reponse.Motif_Derogation__c</elementReference>
+            </value>
+        </assignmentItems>
         <connector>
             <targetReference>Enregistrer_la_decision</targetReference>
         </connector>
@@ -229,6 +243,8 @@
         <queriedFields>Suspecte__c</queriedFields>
         <queriedFields>Raison_Controle__c</queriedFields>
         <queriedFields>Id_Agent__c</queriedFields>
+        <queriedFields>Mensualites__c</queriedFields>
+        <queriedFields>Motif_Derogation__c</queriedFields>
     </recordLookups>
     <recordUpdates>
         <name>Enregistrer_la_decision</name>

@@ -548,3 +548,14 @@ def test_action_decider_reponse():
     champs = {valeur(i, "field"): valeur(i, "behavior") for i in mise_en_page.iter("{%s}layoutItems" % NS["m"])}
     for nom, _ in REPONSE_CHAMPS:
         assert champs[nom] == "Readonly", nom
+
+
+def test_accord_telephone_conserve_mensualites_et_motif():
+    racine = flux("Decider_Reponse")
+    champs = {c.text for c in racine.find("m:recordLookups", NS).findall("m:queriedFields", NS)}
+    assert {"Mensualites__c", "Motif_Derogation__c"} <= champs
+    accord = trouve(racine, "assignments", "Retenir_l_accord")
+    posees = {valeur(a, "assignToReference"): a.findtext("m:value/m:elementReference", namespaces=NS)
+              for a in accord.findall("m:assignmentItems", NS)}
+    assert posees["varMensualites"] == "Reponse.Mensualites__c"
+    assert posees["varMotif"] == "Reponse.Motif_Derogation__c"
