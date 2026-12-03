@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: agent-salesforce
+    runtime: python
+    plan: free
+    buildCommand: pip install uv && uv sync --frozen --no-dev
+    # Un seul processus : la garantie « une tâche à la fois » vaut par processus.
+    startCommand: uv run --no-dev uvicorn agent_salesforce.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /sante
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: SF_ESPACE
+        value: /tmp/espace_demo
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: PONT_CLE
+        sync: false
+      - key: SF_DOMAINE
+        sync: false
+      - key: SF_CLIENT_ID
+        sync: false
+      - key: SF_CLIENT_SECRET
+        sync: false

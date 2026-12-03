@@ -126,6 +126,22 @@ Chiffres mesurés sur la vraie organisation :
 
    Le fichier `.env` contient la clé Anthropic, l'alias de l'organisation (`SF_ALIAS`) et la date de la démo (`SF_DATE`). Aucun jeton Salesforce n'y figure : le pont le demande à Salesforce CLI à chaque lancement.
 
+## Mettre le pont en ligne
+
+Pour que le bouton de Salesforce joigne le pont, il faut l'héberger. Le fichier `render.yaml` décrit le service pour [Render](https://render.com) (offre gratuite). Le service tourne avec un seul processus : ne pas ajouter `--workers`, la règle « une tâche à la fois » en dépend. Quatre étapes, à faire soi-même : les secrets ne passent jamais par le dépôt.
+
+1. **Créer l'application cliente externe « Pont Render » dans Salesforce.** Setup › Gestionnaire d'applications (App Manager) › Nouvelle application cliente externe. Activer OAuth, puis le flux *Client Credentials* (identifiants du client). Périmètres : `api` et `refresh_token`. Dans les règles du flux, choisir comme utilisateur d'exécution son propre utilisateur. Copier ensuite la clé client (`SF_CLIENT_ID`) et le secret client (`SF_CLIENT_SECRET`). Le My Domain (`SF_DOMAINE`) est l'adresse de l'organisation, du type `https://xxxx.develop.my.salesforce.com`.
+2. **Créer le service sur Render.** New › Blueprint, choisir le dépôt public. Render lit `render.yaml` et demande les cinq variables secrètes : `ANTHROPIC_API_KEY`, `PONT_CLE`, `SF_DOMAINE`, `SF_CLIENT_ID`, `SF_CLIENT_SECRET`. Pour `PONT_CLE`, générer une longue chaîne au hasard dans son terminal, puis la coller dans Render :
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+3. **Saisir la même clé dans Salesforce.** Setup › Identifiants nommés › onglet *Identifiants externes* › **Pont Agents** › principal **Pont**. Ajouter un paramètre d'authentification nommé exactement `Cle`, avec la même valeur que `PONT_CLE`. Ce paramètre n'est pas dans les métadonnées du dépôt : sans lui, le pont répond `401`. Vérifier aussi que l'URL de l'identifiant nommé **Pont Agents** est celle du service Render.
+4. **S'attribuer l'ensemble d'autorisations** `Pont_Agents`, si ce n'est pas déjà fait (voir « Installer »).
+
+Pour vérifier : `https://<service>.onrender.com/sante` doit répondre `{"ok":true}`. Une demande sans clé doit recevoir `401`. La première demande après une pause de l'offre gratuite peut prendre jusqu'à une minute : le service se réveille. L'espace de travail est dans `/tmp` : il est reconstruit à chaque redémarrage, et les décisions déjà prises dans Salesforce ne bougent pas.
+
 ## Utiliser
 
 ```bash
