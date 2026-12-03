@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GenAiFunction xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Demande un travail aux agents de la suite d'Atelier Lumière : vérifier les factures, préparer la relance ou lire les réponses d'un client, appliquer les décisions prises, ou synchroniser. Le travail est asynchrone : la demande est enregistrée tout de suite et le résultat arrive sur la fiche du client dans une à deux minutes.</description>
+    <invocationTarget>AgentPont</invocationTarget>
+    <invocationTargetType>apex</invocationTargetType>
+    <isConfirmationRequired>false</isConfirmationRequired>
+    <masterLabel>Demander à l'agent</masterLabel>
+</GenAiFunction>

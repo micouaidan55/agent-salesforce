@@ -1,0 +1,23 @@
+{
+  "required": [
+    "action"
+  ],
+  "unevaluatedProperties": false,
+  "properties": {
+    "compteId": {
+      "title": "Client",
+      "description": "L'identifiant Salesforce du compte (Account) du client concerné. Obligatoire pour verifier_factures, preparer_relance et lire_reponses ; à laisser vide pour appliquer_decisions et synchroniser.",
+      "lightning:type": "lightning__textType",
+      "lightning:isPII": false,
+      "copilotAction:isUserInput": false
+    },
+    "action": {
+      "title": "Action",
+      "description": "Le travail demandé, l'une de ces cinq valeurs exactement : verifier_factures (vérifier les factures du client), preparer_relance (préparer la relance des impayés du client), lire_reponses (lire les réponses du client aux relances), appliquer_decisions (appliquer les décisions déjà prises par un humain avec le bouton Décider), synchroniser (mettre Salesforce à jour avec la suite d'agents).",
+      "lightning:type": "lightning__textType",
+      "lightning:isPII": false,
+      "copilotAction:isUserInput": false
+    }
+  },
+  "lightning:type": "lightning__objectType"
+}

@@ -756,3 +756,35 @@ def test_durcissement_agent_pont():
     for nom in ("exception_inattendue_passe_en_erreur", "finalizer_clot_la_demande_restee_en_attente",
                 "compte_qui_nest_pas_un_compte_refuse"):
         assert f"static void {nom}(" in tests, nom
+
+
+ACTIONS_PONT = ["verifier_factures", "preparer_relance", "lire_reponses",
+                "appliquer_decisions", "synchroniser"]
+
+
+def test_agentforce_fonction_et_sujet():
+    import json
+    dossier = DEFAUT / "genAiFunctions/Demander_Agent"
+    fonction = ET.parse(dossier / "Demander_Agent.genAiFunction-meta.xml").getroot()
+    assert valeur(fonction, "invocationTarget") == "AgentPont"
+    assert valeur(fonction, "invocationTargetType") == "apex"
+    assert valeur(fonction, "masterLabel") == "Demander à l'agent"
+    entree = json.loads((dossier / "input/schema.json").read_text(encoding="utf-8"))
+    assert set(entree["properties"]) == {"compteId", "action"}
+    assert entree["required"] == ["action"]
+    for action in ACTIONS_PONT:
+        assert action in entree["properties"]["action"]["description"], action
+    sortie = json.loads((dossier / "output/schema.json").read_text(encoding="utf-8"))
+    assert set(sortie["properties"]) == {"demandeId", "message"}
+
+    sujet = ET.parse(DEFAUT / "genAiPlugins/Atelier_Lumiere_Agents.genAiPlugin-meta.xml").getroot()
+    assert valeur(sujet, "masterLabel") == "Agents d'Atelier Lumière"
+    assert valeur(sujet, "pluginType") == "Topic"
+    assert [f.text for f in sujet.iter("{%s}functionName" % NS["m"])] == ["Demander_Agent"]
+    consignes = [valeur(i, "description") for i in sujet.findall("m:genAiPluginInstructions", NS)]
+    assert consignes == [
+        "Pour un client nommé, retrouve son compte, puis demande le travail avec l'action Demander à l'agent.",
+        "N'applique jamais une décision toi-même : dis à l'utilisateur d'utiliser le bouton Décider.",
+        "Le résultat arrive sur la fiche du client dans une à deux minutes.",
+    ]
+    assert any("jamais une décision" in c for c in consignes)

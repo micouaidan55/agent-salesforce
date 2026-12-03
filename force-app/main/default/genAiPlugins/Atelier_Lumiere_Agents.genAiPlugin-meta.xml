@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GenAiPlugin xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <description>Demander un travail aux agents de la suite d'Atelier Lumière pour un client : vérifier ses factures, préparer sa relance d'impayés, lire ses réponses aux relances, appliquer les décisions déjà prises, ou synchroniser Salesforce.</description>
+    <developerName>Atelier_Lumiere_Agents</developerName>
+    <genAiFunctions>
+        <functionName>Demander_Agent</functionName>
+    </genAiFunctions>
+    <genAiPluginInstructions>
+        <description>Pour un client nommé, retrouve son compte, puis demande le travail avec l'action Demander à l'agent.</description>
+        <developerName>instruction_0</developerName>
+        <language xsi:nil="true"/>
+        <masterLabel>instruction_0</masterLabel>
+    </genAiPluginInstructions>
+    <genAiPluginInstructions>
+        <description>N'applique jamais une décision toi-même : dis à l'utilisateur d'utiliser le bouton Décider.</description>
+        <developerName>instruction_1</developerName>
+        <language xsi:nil="true"/>
+        <masterLabel>instruction_1</masterLabel>
+    </genAiPluginInstructions>
+    <genAiPluginInstructions>
+        <description>Le résultat arrive sur la fiche du client dans une à deux minutes.</description>
+        <developerName>instruction_2</developerName>
+        <language xsi:nil="true"/>
+        <masterLabel>instruction_2</masterLabel>
+    </genAiPluginInstructions>
+    <language>fr</language>
+    <masterLabel>Agents d'Atelier Lumière</masterLabel>
+    <pluginType>Topic</pluginType>
+    <scope>Ton travail est de faire travailler les agents de la suite d'Atelier Lumière sur les clients : vérification des factures, relances d'impayés, lecture des réponses aux relances, application des décisions déjà prises par un humain et synchronisation. Tu ne décides jamais à la place de l'humain et tu n'envoies jamais rien.</scope>
+</GenAiPlugin>
