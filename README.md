@@ -4,7 +4,7 @@
 
 Projet de portfolio de Michael Aidan, pour la PME fictive **Atelier Lumière SAS** (luminaires, Lyon). Rien n'est jamais envoyé, payé ni transmis à un vrai client : les agents proposent, un humain valide.
 
-> Étapes A et B sur trois. A : les agents écrivent dans Salesforce. B : un humain décide dans Salesforce (Flow d'approbation, Apex, page Lightning) et le code applique sa décision. L'étape C (hébergement et Agentforce) est à venir.
+> Trois étapes. A : les agents écrivent dans Salesforce. B : un humain décide dans Salesforce (Flow d'approbation, Apex, page Lightning) et le code applique sa décision. C : Salesforce appelle lui-même les agents, hébergés sur Render, depuis un bouton de la fiche client ou depuis Agentforce.
 
 ## Ce qu'on voit dans Salesforce
 
@@ -98,6 +98,58 @@ Chiffres mesurés sur la vraie organisation :
 | `appliquer-decisions` (2 décisions) | 3 appels Salesforce, 0 $ de Claude : une relance « Validée » avec son eml, une « Bloquée par le contrôle » (montant faux dans le texte) |
 | Resynchronisation ensuite | 0 fiche créée, 68 mises à jour, 0 erreur, 1 décision réappliquée, 79 appels, 155,6 s, 0,154 $ ; les statuts ne bougent pas, toujours 15 relances |
 
+## Étape C : Salesforce appelle les agents
+
+À l'étape B, il fallait lancer `appliquer-decisions` à la main. Désormais Salesforce appelle les agents lui-même : le pont est hébergé sur Render, et Salesforce le joint par un **identifiant nommé** (Named Credential) qui porte une clé partagée.
+
+```mermaid
+sequenceDiagram
+    actor H as Humain
+    participant SF as Salesforce
+    participant P as Pont (Render)
+    participant A as Agents de la suite
+    H->>SF: bouton de la fiche, « Décider » ou Agentforce
+    SF->>SF: Demande_Agent__c « En attente »
+    SF->>P: POST /taches (Apex Queueable, clé X-Cle-Pont)
+    P-->>SF: 202 : la demande est prise
+    P->>SF: « En cours » (OAuth client credentials)
+    P->>A: vérifier, préparer, lire, appliquer
+    A-->>P: verdicts et brouillons
+    P->>SF: résultats, statuts, « Terminée »
+    SF-->>H: l'encart se met à jour tout seul
+```
+
+Ce qui s'ajoute dans Salesforce :
+
+- **L'encart Agents** sur la fiche du client : trois boutons (« Vérifier les factures », « Préparer la relance », « Lire les réponses ») et les dernières demandes, qui passent seules de « En attente » à « En cours », puis « Terminée ».
+- **Les réponses des clients** (`Reponse_Client__c`), avec leur propre bouton « Décider » : confirmer l'action proposée (un échéancier, une date promise…), l'écarter ou noter un accord pris par téléphone. Après la décision, le Flow lance lui-même l'agent qui l'applique : plus de commande à taper.
+- **Les garde-fous restent** : une réponse jugée suspecte (un « nouveau RIB » envoyé en réponse à une relance) ne se décide pas, et l'agent applique la décision de l'humain, jamais la sienne.
+- **Agentforce** : un sujet « Agents d'Atelier Lumière » (voir [docs/agentforce.md](docs/agentforce.md)). On écrit « Vérifie les factures de l'Hôtel des Canuts » : Agentforce retrouve le compte et lance la même demande que le bouton. Il refuse d'appliquer une décision lui-même et renvoie vers « Décider ».
+
+![Agentforce lance la vérification des factures de l'Hôtel des Canuts, avec la trace de son raisonnement](docs/captures/agentforce.png)
+
+![Agentforce refuse d'appliquer une décision et renvoie vers le bouton Décider](docs/captures/agentforce-refus.png)
+
+![Une réponse suspecte ne se décide pas](docs/captures/reponse-suspecte.png)
+
+![Après la décision, l'agent l'applique tout seul](docs/captures/reponse-decider.png)
+
+Chiffres mesurés le 07/12/2026 sur la vraie organisation, pont hébergé sur l'offre gratuite de Render :
+
+| Demande | Durée côté pont | Coût Claude | Résultat |
+|---|---|---|---|
+| Vérifier les factures, premier appel après un redémarrage | 171 s | 0,15 $ | espace de travail reconstruit (matinée rejouée, décisions réappliquées), puis 4 factures lues dont 1 en retard |
+| Vérifier les factures, depuis Agentforce | 1,4 s | 0 $ | même verdict, déjà connu |
+| Préparer la relance d'un client déjà relancé | 1 s | 0 $ | aucun doublon : la relance existante et la décision humaine sont gardées |
+| Appliquer une décision (réponse ou relance) | 0,7 à 4,4 s | 0 $ | 4 appels Salesforce ; réponse « Appliquée », relance « Validée » avec son email prêt, non envoyé |
+
+| | |
+|---|---|
+| Tests Python | 329 (sans réseau ni clé) |
+| Tests Apex | 21 sur 21 ; couverture de l'organisation 95 % (`AgentPont` 95 %, `AgentPontAppel` 98 %) |
+
+Les durées sont mesurées par le pont, du début à la fin du travail. Le réveil du service gratuit après une pause (jusqu'à une minute) s'y ajoute côté utilisateur. Sur cette offre, le disque est effacé à chaque redémarrage : le pont reconstruit alors son espace depuis la démo et rejoue les décisions déjà prises dans Salesforce, qui reste la référence.
+
 ## Installer
 
 1. **Créer une organisation** Developer Edition gratuite (la variante Agentforce convient) sur [developer.salesforce.com](https://developer.salesforce.com/signup). Choisir la langue française et la devise **euro (EUR)** : les montants sont envoyés en euros.
@@ -130,21 +182,21 @@ Chiffres mesurés sur la vraie organisation :
 
 Pour que le bouton de Salesforce joigne le pont, il faut l'héberger. Le fichier `render.yaml` décrit le service pour [Render](https://render.com) (offre gratuite). Le service tourne avec un seul processus : ne pas ajouter `--workers`, la règle « une tâche à la fois » en dépend. Quatre étapes, à faire soi-même : les secrets ne passent jamais par le dépôt.
 
-1. **Créer l'application cliente externe « Pont Render » dans Salesforce.** Setup › Gestionnaire d'applications (App Manager) › Nouvelle application cliente externe. Activer OAuth, puis le flux *Client Credentials* (identifiants du client). Périmètres : `api` et `refresh_token`. Dans les règles du flux, choisir comme utilisateur d'exécution son propre utilisateur. Copier ensuite la clé client (`SF_CLIENT_ID`) et le secret client (`SF_CLIENT_SECRET`). Le My Domain (`SF_DOMAINE`) est l'adresse de l'organisation, du type `https://xxxx.develop.my.salesforce.com`.
-2. **Créer le service sur Render.** New › Blueprint, choisir le dépôt public. Render lit `render.yaml` et demande les cinq variables secrètes : `ANTHROPIC_API_KEY`, `PONT_CLE`, `SF_DOMAINE`, `SF_CLIENT_ID`, `SF_CLIENT_SECRET`. Pour `PONT_CLE`, générer une longue chaîne au hasard dans son terminal, puis la coller dans Render :
+1. **Créer l'application cliente externe « Pont Render » dans Salesforce.** Setup › Recherche rapide « clientes externes » › Gestionnaire d'applications clientes externes › Nouvelle application cliente externe. Activer OAuth, puis le flux *Client Credentials* (identifiants du client). Périmètres : `api` et `refresh_token`. Ensuite, onglet **Stratégies** › Modifier : cocher aussi le flux identifiants client, saisir comme utilisateur d'exécution son **nom d'utilisateur Salesforce complet** (le champ n'a pas de liste) et choisir « Assouplir les restrictions IP » (Render appelle depuis des adresses qui changent). Sans cette partie, Salesforce refuse la connexion du pont. Copier ensuite la clé client (`SF_CLIENT_ID`) et le secret client (`SF_CLIENT_SECRET`). Le My Domain (`SF_DOMAINE`) est l'adresse de l'organisation, du type `https://xxxx.develop.my.salesforce.com`.
+2. **Créer le service sur Render.** New › Blueprint, choisir le dépôt public et la branche qui contient `render.yaml`. Render lit `render.yaml` et demande les cinq variables secrètes : `ANTHROPIC_API_KEY`, `PONT_CLE`, `SF_DOMAINE`, `SF_CLIENT_ID`, `SF_CLIENT_SECRET`. Pour `PONT_CLE`, générer une longue chaîne au hasard dans son terminal, puis la coller dans Render :
 
    ```bash
    openssl rand -hex 32
    ```
 
-3. **Saisir la même clé dans Salesforce.** Setup › Identifiants nommés › onglet *Identifiants externes* › **Pont Agents** › principal **Pont**. Ajouter un paramètre d'authentification nommé exactement `Cle`, avec la même valeur que `PONT_CLE`. Ce paramètre n'est pas dans les métadonnées du dépôt : sans lui, le pont répond `401`. Vérifier aussi que l'URL de l'identifiant nommé **Pont Agents** est celle du service Render.
+3. **Saisir la même clé dans Salesforce.** Dans Lightning Experience (pas Salesforce Classic, qui ne montre pas les identifiants externes) : Setup › Identifiants nommés › onglet *Identifiants externes* › **Pont Agents** › principal **Pont**. Ajouter un paramètre d'authentification nommé exactement `Cle`, avec la même valeur que `PONT_CLE`. Ce paramètre n'est pas dans les métadonnées du dépôt : sans lui, le pont répond `401`. Vérifier aussi que l'URL de l'identifiant nommé **Pont Agents** est celle du service Render.
 4. **S'attribuer l'ensemble d'autorisations** `Pont_Agents`, si ce n'est pas déjà fait (voir « Installer »).
 
 Pour vérifier : `https://<service>.onrender.com/sante` doit répondre `"ok": true`, avec `true` pour chacune des cinq variables (la page dit seulement si elles sont présentes, jamais leur valeur). Une demande sans clé doit recevoir `401`. La première demande après une pause de l'offre gratuite peut prendre jusqu'à une minute : le service se réveille. L'espace de travail est dans `/tmp` : il est reconstruit à chaque redémarrage, et les décisions déjà prises dans Salesforce ne bougent pas.
 
 ### Dépannage
 
-- **La demande reste « En attente ».** Le pont l'a reçue mais n'a pas pu écrire dans Salesforce. Ouvrir `https://<service>.onrender.com/sante` : chaque variable doit valoir `true`. Lire ensuite le journal du service sur Render (onglet *Logs*). Vérifier `SF_DOMAINE` (l'adresse `https://….my.salesforce.com` de l'organisation), `SF_CLIENT_ID` et `SF_CLIENT_SECRET`, puis l'utilisateur d'exécution du flux *Client Credentials* : il doit avoir l'ensemble d'autorisations `Pont_Agents`. Si `SF_CLIENT_ID` est saisi sans `SF_DOMAINE` ou sans `SF_CLIENT_SECRET`, le pont refuse la demande (`503`, « Pont mal configuré. ») et Salesforce la passe en « Erreur ».
+- **La demande reste « En attente ».** Le pont l'a reçue mais n'a pas pu écrire dans Salesforce. Ouvrir `https://<service>.onrender.com/sante` : chaque variable doit valoir `true`. Lire ensuite le journal du service sur Render (onglet *Logs*). Vérifier `SF_DOMAINE` (l'adresse `https://….my.salesforce.com` de l'organisation), `SF_CLIENT_ID` et `SF_CLIENT_SECRET`, puis l'utilisateur d'exécution du flux *Client Credentials*, réglé dans l'onglet *Stratégies* de l'application : il doit exister et avoir l'ensemble d'autorisations `Pont_Agents`. Salesforce dit pourquoi il refuse : Setup › Historique des connexions, application « Pont Render ». « Missing Consumer Key Parameter » s'y est affiché avec un secret client mal recopié : le recopier avec le bouton *Copier*, puis l'enregistrer sur Render. Si `SF_CLIENT_ID` est saisi sans `SF_DOMAINE` ou sans `SF_CLIENT_SECRET`, le pont refuse la demande (`503`, « Pont mal configuré. ») et Salesforce la passe en « Erreur ».
 - **La demande passe en « Erreur » avec le code 401.** La valeur du paramètre `Cle` dans Salesforce doit être exactement celle de `PONT_CLE` sur Render, sans espace en trop ni caractère oublié.
 
 ## Utiliser
@@ -173,5 +225,3 @@ Ce pont prolonge une suite d'agents pour la même PME :
 - [agent-factures](https://github.com/micouaidan55/agent-factures) : extraction et contrôle des factures ;
 - [agent-relances](https://github.com/micouaidan55/agent-relances) : relances d'impayés, avec montants vérifiés par le code ;
 - [serveur-mcp-pme](https://github.com/micouaidan55/serveur-mcp-pme) : la suite exposée à Claude Desktop par un serveur MCP.
-
-Étape C à venir.
