@@ -126,6 +126,8 @@ Ce qui s'ajoute dans Salesforce :
 - **Les garde-fous restent** : une réponse jugée suspecte (un « nouveau RIB » envoyé en réponse à une relance) ne se décide pas, et l'agent applique la décision de l'humain, jamais la sienne.
 - **Agentforce** : un sujet « Agents d'Atelier Lumière » (voir [docs/agentforce.md](docs/agentforce.md)). On écrit « Vérifie les factures de l'Hôtel des Canuts » : Agentforce retrouve le compte et lance la même demande que le bouton. Il refuse d'appliquer une décision lui-même et renvoie vers « Décider ».
 
+![Fiche de l'Hôtel des Canuts : l'encart Agents et ses demandes terminées, à côté des factures et de la relance](docs/captures/agents-fiche.png)
+
 ![Agentforce lance la vérification des factures de l'Hôtel des Canuts, avec la trace de son raisonnement](docs/captures/agentforce.png)
 
 ![Agentforce refuse d'appliquer une décision et renvoie vers le bouton Décider](docs/captures/agentforce-refus.png)
